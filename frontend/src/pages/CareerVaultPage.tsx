@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FileText, Link as LinkIcon, Plus, Save, Trash2, Upload } from 'lucide-react';
+import { Check, FileText, Link as LinkIcon, Pencil, Plus, RotateCcw, Save, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../api';
 
 interface CareerVaultPageProps {
@@ -25,6 +25,9 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
   const [linkUrl, setLinkUrl] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [editingFactId, setEditingFactId] = useState<string | null>(null);
+  const [editingFactText, setEditingFactText] = useState('');
 
   const cvRef = useRef<HTMLInputElement>(null);
   const docRef = useRef<HTMLInputElement>(null);
@@ -92,12 +95,13 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
     setBusy(true);
     try {
       const res = await api.uploadPrimaryCv(file, true);
-      onNotify(`${res.filename} → ${res.facts_count} facts`);
+      onNotify(`${res.cv_filename || res.filename} → ${res.facts_count} facts`);
       await load();
     } catch (err: any) {
       onNotify(err.message || 'Upload failed');
     } finally {
       setBusy(false);
+      if (cvRef.current) cvRef.current.value = '';
     }
   };
 
@@ -109,6 +113,39 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
       await load();
     } catch (err: any) {
       onNotify(err.message || 'Upload failed');
+    } finally {
+      setBusy(false);
+      if (docRef.current) docRef.current.value = '';
+    }
+  };
+
+  const handleDeleteDoc = async (docId: number) => {
+    setBusy(true);
+    try {
+      await api.deleteVaultDocument(docId);
+      onNotify(t.vault.docDeleted);
+      await load();
+    } catch (err: any) {
+      onNotify(err.message || 'Delete failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetVault = async () => {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      setTimeout(() => setConfirmReset(false), 5000);
+      return;
+    }
+    setBusy(true);
+    setConfirmReset(false);
+    try {
+      await api.resetVault();
+      onNotify(t.vault.vaultResetDone);
+      await load();
+    } catch (err: any) {
+      onNotify(err.message || 'Reset failed');
     } finally {
       setBusy(false);
     }
@@ -135,6 +172,15 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
     if (!newFact.trim()) return;
     await api.createFact(newFact.trim(), newFactCat);
     setNewFact('');
+    onNotify(t.common.saved);
+    await load();
+  };
+
+  const handleSaveEditedFact = async (factId: string) => {
+    if (!editingFactText.trim()) return;
+    await api.updateFact(factId, { text: editingFactText.trim() });
+    setEditingFactId(null);
+    setEditingFactText('');
     onNotify(t.common.saved);
     await load();
   };
@@ -171,6 +217,19 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
           <button
             type="button"
             disabled={busy}
+            onClick={handleResetVault}
+            className={`px-3 py-2 text-xs rounded-xl border inline-flex items-center gap-1.5 font-semibold transition ${
+              confirmReset
+                ? 'border-rose-500 bg-rose-500/20 text-rose-300'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-rose-400 hover:border-rose-500/60'
+            }`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{confirmReset ? t.vault.confirmReset : t.vault.resetVault}</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
             onClick={() => docRef.current?.click()}
             className="btn-ghost px-3 py-2 text-xs inline-flex items-center gap-1.5"
           >
@@ -184,7 +243,7 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
             className="btn-zyren px-4 py-2 text-xs inline-flex items-center gap-1.5"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>{t.vault.reuploadCv}</span>
+            <span>{busy ? t.common.working : t.vault.reuploadCv}</span>
           </button>
         </div>
       </div>
@@ -192,7 +251,7 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
       {/* Profile Preferences */}
       <form onSubmit={handleSaveProfile} className="card p-5 space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold">{t.vault.profileSection}</h2>
+          <h2 className="font-display text-sm font-bold">{t.vault.profileSection}</h2>
           <button type="submit" disabled={busy} className="btn-zyren px-4 py-1.5 text-xs inline-flex items-center gap-1.5">
             <Save className="w-3.5 h-3.5" />
             <span>{t.vault.saveProfile}</span>
@@ -269,9 +328,9 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
         </div>
       </form>
 
-      {/* Links & Documents */}
+      {/* Links & Documents with Delete Button */}
       <div className="card p-5 space-y-3">
-        <h2 className="text-sm font-bold">{t.vault.documentsSection}</h2>
+        <h2 className="font-display text-sm font-bold">{t.vault.documentsSection}</h2>
         <div className="flex flex-wrap gap-2">
           <input
             type="url"
@@ -298,29 +357,42 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
           </button>
         </div>
 
-        {(vault?.documents || []).length > 0 && (
+        {(vault?.documents || []).length === 0 ? (
+          <p className="text-xs text-[var(--text-secondary)] py-2">{t.vault.noDocuments}</p>
+        ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
             {vault.documents.map((d: any) => (
               <div key={d.id} className="card-elevated p-3 text-xs flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="font-semibold truncate">{d.title || d.filename}</div>
-                  <div className="text-[10px] text-[var(--text-secondary)] uppercase">{d.doc_role}</div>
+                  <div className="font-mono text-[10px] text-indigo-400 uppercase">{d.doc_role}</div>
                 </div>
-                {d.url && (
-                  <a href={d.url} target="_blank" rel="noreferrer" className="text-indigo-400 text-[11px] hover:underline">
-                    Link
-                  </a>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {d.url && (
+                    <a href={d.url} target="_blank" rel="noreferrer" className="text-indigo-400 text-[11px] hover:underline">
+                      Link
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleDeleteDoc(d.id)}
+                    className="p-1 text-[var(--text-secondary)] hover:text-rose-400"
+                    title={t.common.delete}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
         )}
       </div>
 
-      {/* Verified [FACT-n] Vault */}
+      {/* Verified [FACT-n] Vault with Inline Edit & Delete */}
       <div className="card p-5 space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold">
+          <h2 className="font-display text-sm font-bold">
             {t.vault.factsSection} ({(vault?.facts || []).length})
           </h2>
           {vault?.meta?.cv_filename && (
@@ -353,44 +425,93 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
           </button>
         </form>
 
-        <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-          {(vault?.facts || []).map((f: any) => (
-            <div
-              key={f.id}
-              className="card-elevated px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
-            >
-              <label className="flex items-start gap-2.5 flex-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={!!f.confirmed}
-                  onChange={async (e) => {
-                    await api.updateFact(f.id, { confirmed: e.target.checked });
-                    await load();
-                  }}
-                  className="mt-0.5 accent-indigo-500"
-                />
-                <div className="min-w-0">
-                  <span className="font-mono text-[10px] text-indigo-400 mr-2">[{f.id}]</span>
-                  <span className={f.confirmed ? '' : 'line-through opacity-50'}>{f.text}</span>
-                </div>
-              </label>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] text-[10px] text-[var(--text-secondary)]">
-                  {f.category}
-                </span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await api.deleteFact(f.id);
-                    await load();
-                  }}
-                  className="p-1 text-[var(--text-secondary)] hover:text-red-400"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+        <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+          {(vault?.facts || []).map((f: any) => {
+            const isEditing = editingFactId === f.id;
+            return (
+              <div
+                key={f.id}
+                className="card-elevated px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+              >
+                {isEditing ? (
+                  <div className="flex items-center gap-2 flex-1">
+                    <span className="font-mono text-[10px] text-indigo-400 shrink-0">[{f.id}]</span>
+                    <input
+                      value={editingFactText}
+                      onChange={(e) => setEditingFactText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveEditedFact(f.id);
+                        if (e.key === 'Escape') setEditingFactId(null);
+                      }}
+                      className="input-clean flex-1 px-2.5 py-1 text-xs"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSaveEditedFact(f.id)}
+                      className="btn-zyren p-1.5"
+                      title={t.common.save}
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingFactId(null)}
+                      className="btn-ghost p-1.5"
+                      title={t.common.cancel}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <label className="flex items-start gap-2.5 flex-1 cursor-pointer min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={!!f.confirmed}
+                        onChange={async (e) => {
+                          await api.updateFact(f.id, { confirmed: e.target.checked });
+                          await load();
+                        }}
+                        className="mt-0.5 accent-indigo-500"
+                      />
+                      <div className="min-w-0">
+                        <span className="font-mono text-[10px] text-indigo-400 mr-2">[{f.id}]</span>
+                        <span className={f.confirmed ? '' : 'line-through opacity-50'}>{f.text}</span>
+                      </div>
+                    </label>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-[var(--bg-surface)] text-[10px] text-[var(--text-secondary)]">
+                        {f.category}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFactId(f.id);
+                          setEditingFactText(f.text);
+                        }}
+                        className="p-1 text-[var(--text-secondary)] hover:text-indigo-400"
+                        title={t.vault.editFact}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.deleteFact(f.id);
+                          await load();
+                        }}
+                        className="p-1 text-[var(--text-secondary)] hover:text-rose-400"
+                        title={t.common.delete}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

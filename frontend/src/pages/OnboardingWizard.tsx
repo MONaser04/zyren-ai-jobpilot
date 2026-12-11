@@ -1,9 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   FileText,
   Link as LinkIcon,
+  Loader2,
+  RotateCcw,
+  Trash2,
   Upload,
   ArrowRight,
   Plus,
@@ -20,6 +23,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [useAi, setUseAi] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<any>(null);
   const [vault, setVault] = useState<any>(null);
@@ -30,6 +34,25 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
 
   const primaryInputRef = useRef<HTMLInputElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Load current vault on mount so refreshing never traps the user
+  useEffect(() => {
+    api
+      .getVault()
+      .then((v) => setVault(v))
+      .catch(() => {});
+  }, []);
+
+  // Live elapsed timer during CV parsing
+  useEffect(() => {
+    if (!busy) {
+      setElapsedSec(0);
+      return;
+    }
+    const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [busy]);
 
   const validateAndUploadCv = async (file: File) => {
     setError(null);
@@ -38,16 +61,42 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
       setError(t.onboarding.invalidFileType);
       return;
     }
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setBusy(true);
     try {
-      const res = await api.uploadPrimaryCv(file, useAi);
+      const res = await api.uploadPrimaryCv(file, useAi, ctrl.signal);
       setResult(res);
       onNotify(`${res.facts_count} ${t.onboarding.extractedCount}`);
       const v = await api.getVault();
       setVault(v);
       setStep(2);
     } catch (e: any) {
-      setError(e.message || 'Upload failed');
+      if (e?.name === 'AbortError') {
+        setError('Upload cancelled.');
+      } else {
+        setError(e.message || 'Upload failed');
+      }
+    } finally {
+      setBusy(false);
+      if (primaryInputRef.current) primaryInputRef.current.value = '';
+    }
+  };
+
+  const handleResetWizard = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.resetVault();
+      setResult(null);
+      setExtraStatus([]);
+      const v = await api.getVault();
+      setVault(v);
+      setStep(1);
+      onNotify(t.vault.vaultResetDone);
+    } catch (e: any) {
+      setError(e.message || 'Reset failed');
     } finally {
       setBusy(false);
     }
@@ -71,6 +120,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
       setError(e.message || 'Could not attach document');
     } finally {
       setBusy(false);
+      if (extraInputRef.current) extraInputRef.current.value = '';
     }
   };
 
@@ -98,6 +148,15 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
     setVault(v);
   };
 
+  const deleteFact = async (factId: string) => {
+    await api.deleteFact(factId);
+    const v = await api.getVault();
+    setVault(v);
+  };
+
+  const hasExistingCv = Boolean(vault?.meta?.cv_filename || (vault?.facts?.length ?? 0) > 0);
+  const loadedCvName = result?.cv_filename || result?.filename || vault?.meta?.cv_filename || '';
+
   return (
     <div className="max-w-3xl mx-auto py-6">
       <div className="mb-8 text-center">
@@ -109,29 +168,35 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
         <p className="text-sm text-[var(--text-secondary)] max-w-xl mx-auto">{t.onboarding.subtitle}</p>
       </div>
 
-      {/* Stepper */}
+      {/* Clickable Stepper */}
       <div className="grid grid-cols-3 gap-3 mb-6">
         {[
-          { num: 1, label: t.onboarding.step1 },
-          { num: 2, label: t.onboarding.step2 },
-          { num: 3, label: t.onboarding.step3 },
-        ].map((s) => (
-          <div
-            key={s.num}
-            className={`card px-4 py-3 flex items-center gap-2.5 text-xs font-semibold ${
-              step === s.num
-                ? 'border-indigo-500/70 bg-indigo-500/12 text-indigo-400'
-                : step > s.num
-                  ? 'text-emerald-400 border-emerald-500/35'
-                  : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            <span className="w-5 h-5 rounded-full font-mono flex items-center justify-center text-[11px] bg-[var(--bg-elevated)]">
-              {step > s.num ? '✓' : s.num}
-            </span>
-            <span>{s.label}</span>
-          </div>
-        ))}
+          { num: 1 as const, label: t.onboarding.step1 },
+          { num: 2 as const, label: t.onboarding.step2 },
+          { num: 3 as const, label: t.onboarding.step3 },
+        ].map((s) => {
+          const canJump = s.num === 1 || hasExistingCv;
+          return (
+            <button
+              key={s.num}
+              type="button"
+              disabled={!canJump || busy}
+              onClick={() => canJump && setStep(s.num)}
+              className={`card px-4 py-3 flex items-center gap-2.5 text-xs font-semibold transition text-start ${
+                step === s.num
+                  ? 'border-indigo-500/70 bg-indigo-500/12 text-indigo-400'
+                  : step > s.num || (hasExistingCv && s.num === 1)
+                    ? 'text-emerald-400 border-emerald-500/35 hover:border-indigo-500/50'
+                    : 'text-[var(--text-secondary)] opacity-70'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full font-mono flex items-center justify-center text-[11px] bg-[var(--bg-elevated)]">
+                {step > s.num ? '✓' : s.num}
+              </span>
+              <span>{s.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {error && (
@@ -142,7 +207,35 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
       )}
 
       {step === 1 && (
-        <div className="card p-6">
+        <div className="card p-6 space-y-4">
+          {hasExistingCv && !busy && (
+            <div className="p-4 rounded-xl border border-indigo-500/35 bg-indigo-500/10 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div>
+                <div className="font-semibold text-indigo-300">{t.onboarding.existingCvBanner}</div>
+                <div className="text-[11px] text-[var(--text-secondary)] font-mono mt-0.5">
+                  {loadedCvName || 'Career Vault'} ({vault?.facts?.length || 0} facts)
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="btn-zyren px-3.5 py-1.5 text-xs"
+                >
+                  {t.onboarding.continueSteps}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetWizard}
+                  className="btn-ghost px-3.5 py-1.5 text-xs text-rose-400 inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{t.onboarding.wipeAndRestart}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleDrop}
@@ -160,16 +253,33 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
               }}
             />
             <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 flex items-center justify-center mx-auto mb-3">
-              <Upload className="w-6 h-6" />
+              {busy ? <Loader2 className="w-6 h-6 animate-spin" /> : <Upload className="w-6 h-6" />}
             </div>
-            <p className="font-display text-sm font-semibold mb-1">{busy ? t.onboarding.analyzing : t.onboarding.dropTitle}</p>
-            <p className="font-mono text-[11px] text-[var(--text-secondary)]">{t.onboarding.dropSub}</p>
+            <p className="font-display text-sm font-semibold mb-1">
+              {busy ? `${t.onboarding.analyzing} (${elapsedSec}s)` : t.onboarding.dropTitle}
+            </p>
+            <p className="font-mono text-[11px] text-[var(--text-secondary)] max-w-md mx-auto">
+              {busy ? t.onboarding.analyzingSub : t.onboarding.dropSub}
+            </p>
+            {busy && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  abortRef.current?.abort();
+                }}
+                className="mt-4 btn-ghost px-4 py-1.5 text-xs text-rose-400"
+              >
+                {t.common.cancel}
+              </button>
+            )}
           </div>
 
-          <label className="mt-4 flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+          <label className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
             <input
               type="checkbox"
               checked={useAi}
+              disabled={busy}
               onChange={(e) => setUseAi(e.target.checked)}
               className="accent-indigo-500"
             />
@@ -180,11 +290,22 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
 
       {step === 2 && (
         <div className="card p-6 space-y-5">
-          <div className="flex items-start gap-3 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-400">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>
-              <strong className="font-mono">{result?.filename}</strong> — {result?.facts_count} {t.onboarding.extractedCount}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-400">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <div>
+                <strong className="font-mono">{loadedCvName}</strong> — {result?.facts_count ?? vault?.facts?.length ?? 0}{' '}
+                {t.onboarding.extractedCount}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={handleResetWizard}
+              className="btn-ghost px-3 py-1 text-[11px] text-rose-400 inline-flex items-center gap-1"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>{t.onboarding.wipeAndRestart}</span>
+            </button>
           </div>
 
           <div>
@@ -274,9 +395,19 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
 
       {step === 3 && (
         <div className="card p-6 space-y-5">
-          <div>
-            <h2 className="font-display text-base font-semibold mb-1">{t.onboarding.reviewTitle}</h2>
-            <p className="text-xs text-[var(--text-secondary)]">{t.onboarding.reviewSub}</p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-display text-base font-semibold mb-1">{t.onboarding.reviewTitle}</h2>
+              <p className="text-xs text-[var(--text-secondary)]">{t.onboarding.reviewSub}</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetWizard}
+              className="btn-ghost px-3 py-1.5 text-xs text-rose-400 inline-flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{t.onboarding.wipeAndRestart}</span>
+            </button>
           </div>
 
           {vault?.profile && (
@@ -311,21 +442,31 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
 
           <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
             {(vault?.facts || []).map((f: any) => (
-              <label
+              <div
                 key={f.id}
-                className="flex items-start gap-2.5 p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 text-xs cursor-pointer"
+                className="flex items-start justify-between gap-2.5 p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 text-xs"
               >
-                <input
-                  type="checkbox"
-                  checked={!!f.confirmed}
-                  onChange={(e) => toggleFact(f.id, e.target.checked)}
-                  className="mt-0.5 accent-indigo-500"
-                />
-                <div className="flex-1 min-w-0">
-                  <span className="font-mono text-[10px] text-indigo-400 mr-2">[{f.id}]</span>
-                  <span>{f.text}</span>
-                </div>
-              </label>
+                <label className="flex items-start gap-2.5 flex-1 cursor-pointer min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={!!f.confirmed}
+                    onChange={(e) => toggleFact(f.id, e.target.checked)}
+                    className="mt-0.5 accent-indigo-500"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <span className="font-mono text-[10px] text-indigo-400 mr-2">[{f.id}]</span>
+                    <span className={f.confirmed ? '' : 'line-through opacity-50'}>{f.text}</span>
+                  </div>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => deleteFact(f.id)}
+                  className="p-1 text-[var(--text-secondary)] hover:text-rose-400 shrink-0"
+                  title={t.common.delete}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ))}
           </div>
 

@@ -17,6 +17,7 @@ from pypdf import PdfReader
 
 from backend.core.config import UPLOADS_DIR, load_settings, save_local_settings
 from backend.core.database import utc_now_iso
+from backend.core.events import event_bus
 from backend.core.providers import UniversalModelRouter
 from backend.core.textnorm import normalize_text, normalized_hash, scrub_contact_pii
 
@@ -224,8 +225,8 @@ def _llm_analyze_cv(
     supplemental_text: str,
     router: UniversalModelRouter | None = None,
 ) -> dict[str, Any] | None:
-    """Use configured onboarding LLM (any BYO provider) to extract atomic Career Vault facts + rich search profile."""
-    active_router = router or UniversalModelRouter()
+    """Use configured onboarding LLM (any BYO provider) with bounded 25s timeout so UI never hangs."""
+    active_router = router or UniversalModelRouter(timeout_seconds=25.0)
     if not active_router.is_role_enabled("onboarding"):
         return None
     scrubbed_cv = scrub_contact_pii(raw_text)[:12000]
@@ -347,6 +348,7 @@ def ingest_primary_cv(
     saved_path = UPLOADS_DIR / f"primary_cv{ext}"
     saved_path.write_bytes(raw_bytes)
 
+    event_bus.publish("cv_processing", {"stage": "extracting", "filename": Path(filename).name})
     if ext == ".docx":
         raw_text, parsed_facts = extract_text_from_docx(raw_bytes)
         mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -375,6 +377,8 @@ def ingest_primary_cv(
     sup_text = "\n\n".join(f"[{r['title']}] {r['text_excerpt']}" for r in sup_rows if r["text_excerpt"])
 
     heuristic_prof = _heuristic_profile_from_cv(raw_text, parsed_facts)
+    if use_llm:
+        event_bus.publish("cv_processing", {"stage": "ai_analyzing", "filename": Path(filename).name})
     ai_result = _llm_analyze_cv(conn, raw_text, sup_text, router=router) if use_llm else None
 
     if ai_result and isinstance(ai_result.get("atomic_facts"), list) and len(ai_result["atomic_facts"]) >= 5:
@@ -430,8 +434,10 @@ def ingest_primary_cv(
                         (json.dumps(cfg_j, ensure_ascii=False),),
                     )
 
+    event_bus.publish("cv_ready", {"filename": Path(filename).name, "facts_count": len(saved_facts), "used_ai": used_ai})
     return {
         "ok": True,
+        "filename": Path(filename).name,
         "cv_filename": Path(filename).name,
         "cv_sha256": cv_sha,
         "used_ai_analysis": used_ai,

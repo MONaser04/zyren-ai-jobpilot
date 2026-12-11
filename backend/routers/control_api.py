@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import json
+import shutil
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from backend.core.config import (
+    OUT_DIR,
+    PROFILE_LOCAL_PATH,
+    UPLOADS_DIR,
     get_secret,
     load_providers_config,
     load_settings,
@@ -50,28 +56,39 @@ def _get_conn():
 
 @router.post("/onboarding/cv")
 async def upload_primary_cv(file: UploadFile = File(...), use_llm: bool = True) -> dict[str, Any]:
-    """Mandatory Primary CV upload endpoint — strictly accepts .pdf or .docx ONLY."""
+    """Mandatory Primary CV upload endpoint — strictly accepts .pdf or .docx ONLY (non-blocking threadpool)."""
     raw = await file.read()
-    conn, _ = _get_conn()
+    fname = file.filename or ""
+
+    def _work() -> dict[str, Any]:
+        conn, _ = _get_conn()
+        try:
+            return ingest_primary_cv(conn, filename=fname, raw_bytes=raw, use_llm=use_llm)
+        finally:
+            conn.close()
+
     try:
-        result = ingest_primary_cv(conn, filename=file.filename or "", raw_bytes=raw, use_llm=use_llm)
-        return result
+        return await run_in_threadpool(_work)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    finally:
-        conn.close()
 
 
 @router.post("/onboarding/document")
 async def upload_supplemental_doc(file: UploadFile = File(...)) -> dict[str, Any]:
     raw = await file.read()
-    conn, _ = _get_conn()
+    fname = file.filename or ""
+
+    def _work() -> dict[str, Any]:
+        conn, _ = _get_conn()
+        try:
+            return add_supplemental_document(conn, filename=fname, raw_bytes=raw)
+        finally:
+            conn.close()
+
     try:
-        return add_supplemental_document(conn, filename=file.filename or "", raw_bytes=raw)
+        return await run_in_threadpool(_work)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    finally:
-        conn.close()
 
 
 class LinkBody(BaseModel):
@@ -176,6 +193,107 @@ def delete_fact(fact_id: str) -> dict[str, Any]:
             conn.execute("DELETE FROM facts WHERE id = ?", (fact_id,))
             conn.execute("UPDATE facts_meta SET facts_version = facts_version + 1, embed_vec = NULL WHERE id = 1")
         return {"ok": True, "id": fact_id}
+    finally:
+        conn.close()
+
+
+@router.delete("/vault/documents/{doc_id}")
+def delete_vault_document(doc_id: int) -> dict[str, Any]:
+    """Delete any uploaded CV, supplemental document, or attached link cleanly."""
+    conn, _ = _get_conn()
+    try:
+        row = conn.execute("SELECT * FROM profile_documents WHERE id = ?", (int(doc_id),)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document not found")
+        fname = str(row["filename"] or "").strip()
+        doc_role = str(row["doc_role"] or "")
+        if fname:
+            candidate = (UPLOADS_DIR / fname).resolve()
+            if candidate.is_file() and candidate.is_relative_to(UPLOADS_DIR.resolve()):
+                candidate.unlink(missing_ok=True)
+        with conn:
+            conn.execute("DELETE FROM profile_documents WHERE id = ?", (int(doc_id),))
+            if doc_role == "primary_cv":
+                conn.execute(
+                    "UPDATE facts_meta SET cv_filename = '', cv_sha256 = '', embed_vec = NULL, updated_at = ? WHERE id = 1",
+                    (utc_now_iso(),),
+                )
+        if doc_role == "primary_cv":
+            save_local_settings({"onboarding": {"completed": False}})
+        return {"ok": True, "id": doc_id, "doc_role": doc_role}
+    finally:
+        conn.close()
+
+
+def _wipe_vault_data(conn) -> dict[str, Any]:
+    with conn:
+        conn.execute("DELETE FROM facts")
+        conn.execute("DELETE FROM profile_documents")
+        conn.execute(
+            """
+            UPDATE facts_meta
+               SET facts_version = 0, facts_blob_hash = '', cv_filename = '', cv_sha256 = '',
+                   embed_vec = NULL, embed_model = '', updated_at = ?
+             WHERE id = 1
+            """,
+            (utc_now_iso(),),
+        )
+    if UPLOADS_DIR.is_dir():
+        for child in UPLOADS_DIR.iterdir():
+            if child.name == ".gitkeep":
+                continue
+            if child.is_file():
+                child.unlink(missing_ok=True)
+            elif child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+    if PROFILE_LOCAL_PATH.is_file():
+        PROFILE_LOCAL_PATH.unlink(missing_ok=True)
+    return {"ok": True, "vault_reset": True}
+
+
+def _wipe_jobs_data(conn) -> dict[str, Any]:
+    with conn:
+        for tbl in ("outputs", "job_evaluations", "job_chunks", "job_listings", "jobs", "company_rules", "cdx_discovered_companies", "run_events", "runs", "daily_spend"):
+            conn.execute(f"DELETE FROM {tbl}")
+    if OUT_DIR.is_dir():
+        for child in OUT_DIR.iterdir():
+            if child.name == ".gitkeep":
+                continue
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+            elif child.is_file():
+                child.unlink(missing_ok=True)
+    return {"ok": True, "jobs_reset": True}
+
+
+@router.post("/vault/reset")
+def reset_career_vault() -> dict[str, Any]:
+    """Wipe uploaded CV, supplemental docs/links, all facts, and local profile overrides cleanly."""
+    conn, _ = _get_conn()
+    try:
+        return _wipe_vault_data(conn)
+    finally:
+        conn.close()
+
+
+@router.post("/system/reset-jobs")
+def reset_all_jobs() -> dict[str, Any]:
+    """Wipe all harvested jobs, evaluations, exported cover letters, and run history (keeps Career Vault & API keys)."""
+    conn, _ = _get_conn()
+    try:
+        return _wipe_jobs_data(conn)
+    finally:
+        conn.close()
+
+
+@router.post("/system/factory-reset")
+def factory_reset_data() -> dict[str, Any]:
+    """Clean-slate reset of Career Vault + Jobs/Applications (preserves API keys in .env)."""
+    conn, _ = _get_conn()
+    try:
+        _wipe_vault_data(conn)
+        _wipe_jobs_data(conn)
+        return {"ok": True, "vault_reset": True, "jobs_reset": True}
     finally:
         conn.close()
 

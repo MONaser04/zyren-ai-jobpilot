@@ -65,6 +65,24 @@ def test_fastapi_endpoints_and_strict_cv_upload(tmp_path: Path, monkeypatch):
     assert client.get("/api/sources").status_code == 200
     assert client.get("/api/providers").status_code == 200
 
+    # Delete individual primary CV document cleanly
+    vault = client.get("/api/vault").json()
+    assert len(vault["documents"]) == 1
+    doc_id = vault["documents"][0]["id"]
+    del_doc = client.delete(f"/api/vault/documents/{doc_id}")
+    assert del_doc.status_code == 200 and del_doc.json()["ok"] is True
+    assert client.get("/api/vault").json()["documents"] == []
+
+    # 1-click Reset Career Vault & Factory Reset
+    monkeypatch.setattr("backend.routers.control_api.UPLOADS_DIR", tmp_path / "uploads")
+    monkeypatch.setattr("backend.routers.control_api.PROFILE_LOCAL_PATH", tmp_path / "profile.local.json")
+    monkeypatch.setattr("backend.routers.control_api.OUT_DIR", tmp_path / "out")
+    rv = client.post("/api/vault/reset")
+    assert rv.status_code == 200 and rv.json()["vault_reset"] is True
+    assert client.get("/api/vault").json()["facts"] == []
+    fr = client.post("/api/system/factory-reset")
+    assert fr.status_code == 200 and fr.json()["jobs_reset"] is True
+
 
 def test_mcp_server_tools(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("JOBPILOT_DB_PATH", str(tmp_path / "mcp.sqlite"))

@@ -261,10 +261,14 @@ export const api = {
   actOnDiscovery: (id: number, action: 'add' | 'ignore') =>
     request<{ ok: boolean }>(`/api/discovery/${id}/action`, { method: 'POST', body: JSON.stringify({ action }) }),
 
-  uploadPrimaryCv: (file: File, useLlm = true) => {
+  uploadPrimaryCv: (file: File, useLlm = true, signal?: AbortSignal) => {
     const fd = new FormData();
     fd.append('file', file);
-    return request<any>(`/api/onboarding/cv?use_llm=${useLlm ? 'true' : 'false'}`, { method: 'POST', body: fd });
+    return request<any>(`/api/onboarding/cv?use_llm=${useLlm ? 'true' : 'false'}`, {
+      method: 'POST',
+      body: fd,
+      signal,
+    });
   },
   uploadSupplementalDoc: (file: File) => {
     const fd = new FormData();
@@ -281,6 +285,11 @@ export const api = {
     request<any>(`/api/vault/facts/${encodeURIComponent(factId)}`, { method: 'PUT', body: JSON.stringify(patch) }),
   deleteFact: (factId: string) =>
     request<any>(`/api/vault/facts/${encodeURIComponent(factId)}`, { method: 'DELETE' }),
+  deleteVaultDocument: (docId: number) =>
+    request<any>(`/api/vault/documents/${docId}`, { method: 'DELETE' }),
+  resetVault: () => request<any>('/api/vault/reset', { method: 'POST' }),
+  resetJobs: () => request<any>('/api/system/reset-jobs', { method: 'POST' }),
+  factoryReset: () => request<any>('/api/system/factory-reset', { method: 'POST' }),
 
   listPresets: () => request<{ items: ScopePreset[] }>('/api/presets'),
   createPreset: (payload: Partial<ScopePreset>) =>

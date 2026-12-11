@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Cpu,
   Database,
   KeyRound,
   Mail,
   Plus,
-  Save,
+  RotateCcw,
   Sliders,
   Terminal,
   Trash2,
@@ -36,6 +37,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
   const [presets, setPresets] = useState<ScopePreset[]>([]);
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
   const [testResults, setTestResults] = useState<Record<string, string>>({});
+  const [confirmAction, setConfirmAction] = useState<string | null>(null);
   const [newPreset, setNewPreset] = useState({
     name: '',
     description: '',
@@ -500,7 +502,72 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
         </div>
       </div>
 
-      {/* 4. Advanced: MCP Server & DB Maintenance */}
+      {/* 4. Data Management & Clean-Slate Reset (Always visible) */}
+      <div className="card p-5 space-y-4 border-rose-500/25">
+        <div className="flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-rose-400" />
+          <div>
+            <h2 className="font-display text-sm font-bold">{t.settings.dataResetSection}</h2>
+            <p className="text-xs text-[var(--text-secondary)]">{t.settings.dataResetSub}</p>
+          </div>
+        </div>
+
+        <div className="grid sm:grid-cols-3 gap-3">
+          {[
+            {
+              key: 'vault',
+              label: t.settings.resetVaultBtn,
+              run: async () => {
+                await api.resetVault();
+                onNotify(t.vault.vaultResetDone);
+              },
+            },
+            {
+              key: 'jobs',
+              label: t.settings.resetJobsBtn,
+              run: async () => {
+                await api.resetJobs();
+                onNotify('All jobs & applications cleared.');
+              },
+            },
+            {
+              key: 'factory',
+              label: t.settings.factoryResetBtn,
+              run: async () => {
+                await api.factoryReset();
+                onNotify('Full clean-slate reset completed.');
+              },
+            },
+          ].map((act) => {
+            const armed = confirmAction === act.key;
+            return (
+              <button
+                key={act.key}
+                type="button"
+                onClick={async () => {
+                  if (!armed) {
+                    setConfirmAction(act.key);
+                    setTimeout(() => setConfirmAction((cur) => (cur === act.key ? null : cur)), 5000);
+                    return;
+                  }
+                  setConfirmAction(null);
+                  await act.run();
+                }}
+                className={`px-4 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 transition ${
+                  armed
+                    ? 'border-rose-500 bg-rose-500/25 text-rose-200'
+                    : 'border-rose-500/30 bg-rose-500/8 text-rose-300 hover:border-rose-400'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{armed ? t.settings.confirmClickAgain : act.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 5. Advanced: MCP Server & DB Maintenance */}
       {advanced && (
         <div className="grid md:grid-cols-2 gap-4">
           <div className="card p-5 space-y-3">

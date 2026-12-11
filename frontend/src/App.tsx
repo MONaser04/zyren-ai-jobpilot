@@ -73,6 +73,20 @@ export function App() {
     localStorage.setItem('zyren_mode', advanced ? 'advanced' : 'simple');
   }, [advanced]);
 
+  // Signature ŽYREN FRAME pointer-tracking radial spotlight on interactive cards
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const onPointerMove = (event: PointerEvent) => {
+      const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('.frame-card-interactive');
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      target.style.setProperty('--spot-x', `${event.clientX - rect.left}px`);
+      target.style.setProperty('--spot-y', `${event.clientY - rect.top}px`);
+    };
+    document.addEventListener('pointermove', onPointerMove, { passive: true });
+    return () => document.removeEventListener('pointermove', onPointerMove);
+  }, []);
+
   // Real-time SSE stream for pipeline progress
   useEffect(() => {
     let es: EventSource | null = null;
@@ -123,22 +137,37 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row">
+    <div className="relative min-h-screen flex flex-col md:flex-row">
+      {/* Official ŽYREN FRAME Blueprint Grid & Ambient Studio Glow */}
+      <div className="bg-blueprint-grid" aria-hidden="true" />
+      <div className="ambient-glow" aria-hidden="true" />
+
       {/* Sidebar */}
-      <aside className="md:w-60 shrink-0 border-b md:border-b-0 md:border-e border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col justify-between">
+      <aside className="relative z-20 md:w-64 shrink-0 border-b md:border-b-0 md:border-e border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 backdrop-blur-md flex flex-col justify-between">
         <div>
-          <div className="px-5 py-5 border-b border-[var(--border-subtle)]">
+          <div className="px-5 py-4 border-b border-[var(--border-subtle)]">
             <button
               type="button"
               onClick={() => setPage('overview')}
-              className="flex items-center gap-2.5 text-start"
+              className="group flex items-center gap-3 text-start w-full"
             >
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#d4af37] to-[#9b7815] text-[#090a0d] font-black text-sm flex items-center justify-center shadow">
-                Ž
-              </div>
-              <div>
-                <div className="text-sm font-bold tracking-tight leading-tight">{t.brand}</div>
-                <div className="text-[10px] text-[var(--text-secondary)]">{t.brandSub}</div>
+              <img
+                src="/brand/zyren-mark-2d.png"
+                alt="ŽYREN Isometric Mark"
+                width={34}
+                height={34}
+                className="h-8 w-8 shrink-0 object-contain transition-transform duration-200 group-hover:scale-105"
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-sm font-bold tracking-wider">ŽYREN</span>
+                  <span className="rounded border border-indigo-500/35 bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-widest text-indigo-400">
+                    JOBPILOT
+                  </span>
+                </div>
+                <div className="font-mono text-[10px] text-[var(--text-secondary)] mt-0.5 truncate">
+                  by ŽYREN FRAME · v2.0
+                </div>
               </div>
             </button>
           </div>
@@ -152,13 +181,13 @@ export function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setPage(item.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition ${
+                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-medium transition ${
                     active
-                      ? 'bg-[#d4af37]/15 text-[#d4af37]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+                      ? 'bg-indigo-500/15 text-[var(--text-primary)] ring-1 ring-indigo-500/40 font-semibold'
+                      : 'text-[var(--text-secondary)] hover:bg-indigo-500/5 hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-indigo-400' : ''}`} />
                   <span>{item.label}</span>
                 </button>
               );
@@ -166,27 +195,40 @@ export function App() {
           </nav>
         </div>
 
-        <div className="p-3 border-t border-[var(--border-subtle)]">
+        <div className="p-3 border-t border-[var(--border-subtle)] space-y-2.5">
           <button
             type="button"
             onClick={() => setPage('onboarding')}
             className="w-full btn-ghost px-3 py-2 text-xs font-semibold inline-flex items-center justify-center gap-2"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#d4af37]" />
+            <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
             <span>{t.nav.onboarding}</span>
           </button>
+          <div className="flex items-center justify-between px-2 font-mono text-[10px] text-[var(--text-secondary)]">
+            <span>zyrenframe.com</span>
+            <span className="inline-flex items-center gap-1 text-emerald-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              LOCAL
+            </span>
+          </div>
         </div>
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0">
         {/* Top Utility Header */}
-        <header className="h-14 px-5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 backdrop-blur flex items-center justify-between gap-3 sticky top-0 z-30">
-          <div className="flex items-center gap-2 min-w-0">
-            {liveEvent && (
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4af37]/15 text-[#d4af37] text-[11px] font-medium truncate">
-                <span className="w-2 h-2 rounded-full bg-[#d4af37] animate-pulse shrink-0" />
+        <header className="h-14 px-5 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/82 backdrop-blur-md flex items-center justify-between gap-3 sticky top-0 z-30">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {liveEvent ? (
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-indigo-500/35 bg-indigo-500/12 text-indigo-300 font-mono text-[11px] font-medium truncate">
+                <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse shrink-0" />
                 <span className="truncate">{liveEvent.message}</span>
+              </div>
+            ) : (
+              <div className="hidden sm:flex items-center gap-2 font-mono text-[11px] text-[var(--text-secondary)]">
+                <span className="text-indigo-400">ŽYREN FRAME</span>
+                <span>//</span>
+                <span className="uppercase tracking-wider">{page}</span>
               </div>
             )}
           </div>
@@ -196,10 +238,10 @@ export function App() {
             <button
               type="button"
               onClick={() => setAdvanced((v) => !v)}
-              className="btn-ghost px-2.5 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5"
+              className="btn-ghost px-2.5 py-1.5 text-[11px] font-mono font-medium inline-flex items-center gap-1.5"
               title="Toggle Simple / Advanced UI"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#d4af37]" />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400" />
               <span>{advanced ? t.modes.advanced : t.modes.simple}</span>
             </button>
 
@@ -210,7 +252,7 @@ export function App() {
               className="btn-ghost px-2.5 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5"
               title="Switch English / العربية"
             >
-              <Languages className="w-3.5 h-3.5 text-[#d4af37]" />
+              <Languages className="w-3.5 h-3.5 text-violet-400" />
               <span>{lang === 'en' ? 'العربية' : 'EN'}</span>
             </button>
 
@@ -221,7 +263,7 @@ export function App() {
               className="btn-ghost p-1.5"
               title="Toggle Dark / Light Theme"
             >
-              {dark ? <Sun className="w-4 h-4 text-[#d4af37]" /> : <Moon className="w-4 h-4 text-[#d4af37]" />}
+              {dark ? <Sun className="w-4 h-4 text-indigo-400" /> : <Moon className="w-4 h-4 text-indigo-500" />}
             </button>
           </div>
         </header>
@@ -277,7 +319,7 @@ export function App() {
       {/* Subtle Floating Toast */}
       {toast && (
         <div
-          className={`fixed bottom-5 z-50 px-4 py-2.5 rounded-xl bg-[#111318] border border-[#d4af37]/60 text-[#f3f5f8] text-xs font-medium shadow-2xl ${
+          className={`fixed bottom-5 z-50 px-4 py-2.5 rounded-xl bg-[#0B101E] border border-indigo-500/50 text-[#F8FAFC] text-xs font-medium shadow-2xl ${
             isRtl ? 'left-5' : 'right-5'
           }`}
         >

@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   FileText,
   Link as LinkIcon,
-  Sparkles,
   Upload,
   ArrowRight,
   Plus,
@@ -102,11 +101,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
   return (
     <div className="max-w-3xl mx-auto py-6">
       <div className="mb-8 text-center">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4af37]/15 text-[#d4af37] text-xs font-semibold mb-3">
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>{t.brand}</span>
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-indigo-500/35 bg-indigo-500/10 text-indigo-400 font-mono text-[11px] font-semibold tracking-wider uppercase mb-3">
+          <img src="/brand/zyren-mark-2d.png" alt="ŽYREN" className="w-4 h-4 object-contain" />
+          <span>ŽYREN FRAME // ONBOARDING</span>
         </div>
-        <h1 className="text-2xl font-bold tracking-tight mb-2">{t.onboarding.title}</h1>
+        <h1 className="font-display text-2xl font-bold tracking-tight mb-2">{t.onboarding.title}</h1>
         <p className="text-sm text-[var(--text-secondary)] max-w-xl mx-auto">{t.onboarding.subtitle}</p>
       </div>
 
@@ -121,13 +120,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
             key={s.num}
             className={`card px-4 py-3 flex items-center gap-2.5 text-xs font-semibold ${
               step === s.num
-                ? 'border-[#d4af37] bg-[#d4af37]/10 text-[#d4af37]'
+                ? 'border-indigo-500/70 bg-indigo-500/12 text-indigo-400'
                 : step > s.num
-                  ? 'text-emerald-400 border-emerald-500/30'
+                  ? 'text-emerald-400 border-emerald-500/35'
                   : 'text-[var(--text-secondary)]'
             }`}
           >
-            <span className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] bg-[var(--bg-elevated)]">
+            <span className="w-5 h-5 rounded-full font-mono flex items-center justify-center text-[11px] bg-[var(--bg-elevated)]">
               {step > s.num ? '✓' : s.num}
             </span>
             <span>{s.label}</span>
@@ -136,7 +135,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
       </div>
 
       {error && (
-        <div className="mb-4 p-3 rounded-xl border border-red-500/40 bg-red-500/10 text-red-400 text-xs flex items-center gap-2">
+        <div className="mb-4 p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -148,7 +147,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
             onDragOver={(e) => e.preventDefault()}
             onDrop={handleDrop}
             onClick={() => !busy && primaryInputRef.current?.click()}
-            className="border-2 border-dashed border-[var(--border-subtle)] hover:border-[#d4af37] rounded-2xl p-10 text-center cursor-pointer transition bg-[var(--bg-elevated)]/40"
+            className="frame-slot p-10 text-center cursor-pointer"
           >
             <input
               ref={primaryInputRef}
@@ -160,11 +159,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
                 if (f) validateAndUploadCv(f);
               }}
             />
-            <div className="w-12 h-12 rounded-2xl bg-[#d4af37]/15 text-[#d4af37] flex items-center justify-center mx-auto mb-3">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 flex items-center justify-center mx-auto mb-3">
               <Upload className="w-6 h-6" />
             </div>
-            <p className="text-sm font-semibold mb-1">{busy ? t.onboarding.analyzing : t.onboarding.dropTitle}</p>
-            <p className="text-xs text-[var(--text-secondary)]">{t.onboarding.dropSub}</p>
+            <p className="font-display text-sm font-semibold mb-1">{busy ? t.onboarding.analyzing : t.onboarding.dropTitle}</p>
+            <p className="font-mono text-[11px] text-[var(--text-secondary)]">{t.onboarding.dropSub}</p>
           </div>
 
           <label className="mt-4 flex items-center gap-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
@@ -172,7 +171,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
               type="checkbox"
               checked={useAi}
               onChange={(e) => setUseAi(e.target.checked)}
-              className="accent-[#d4af37]"
+              className="accent-indigo-500"
             />
             <span>{t.onboarding.useAiParse}</span>
           </label>
@@ -181,22 +180,22 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
 
       {step === 2 && (
         <div className="card p-6 space-y-5">
-          <div className="flex items-start gap-3 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-400">
+          <div className="flex items-start gap-3 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-400">
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
-              <strong>{result?.filename}</strong> — {result?.facts_count} {t.onboarding.extractedCount}
+              <strong className="font-mono">{result?.filename}</strong> — {result?.facts_count} {t.onboarding.extractedCount}
             </div>
           </div>
 
           <div>
-            <h2 className="text-base font-semibold mb-1">{t.onboarding.extrasTitle}</h2>
+            <h2 className="font-display text-base font-semibold mb-1">{t.onboarding.extrasTitle}</h2>
             <p className="text-xs text-[var(--text-secondary)]">{t.onboarding.extrasSub}</p>
           </div>
 
           <div className="grid md:grid-cols-2 gap-4">
             <div className="card-elevated p-4 space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold">
-                <FileText className="w-4 h-4 text-[#d4af37]" />
+                <FileText className="w-4 h-4 text-indigo-400" />
                 <span>{t.vault.addDoc}</span>
               </div>
               <input
@@ -221,7 +220,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
 
             <div className="card-elevated p-4 space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-semibold">
-                <LinkIcon className="w-4 h-4 text-[#d4af37]" />
+                <LinkIcon className="w-4 h-4 text-violet-400" />
                 <span>{t.vault.addLink}</span>
               </div>
               <input
@@ -243,7 +242,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
                   type="button"
                   disabled={busy || !linkUrl.trim()}
                   onClick={handleAttachLink}
-                  className="btn-gold px-3 py-1.5 text-xs inline-flex items-center gap-1"
+                  className="btn-zyren px-3 py-1.5 text-xs inline-flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{t.common.add}</span>
@@ -253,7 +252,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
           </div>
 
           {extraStatus.length > 0 && (
-            <ul className="space-y-1 text-xs text-emerald-400">
+            <ul className="space-y-1 text-xs font-mono text-emerald-400">
               {extraStatus.map((s, idx) => (
                 <li key={idx}>✓ {s}</li>
               ))}
@@ -264,7 +263,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
             <button
               type="button"
               onClick={() => setStep(3)}
-              className="btn-gold px-5 py-2.5 text-xs inline-flex items-center gap-2"
+              className="btn-zyren px-5 py-2.5 text-xs inline-flex items-center gap-2"
             >
               <span>{t.onboarding.skipToReview}</span>
               <ArrowRight className="w-4 h-4" />
@@ -276,7 +275,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
       {step === 3 && (
         <div className="card p-6 space-y-5">
           <div>
-            <h2 className="text-base font-semibold mb-1">{t.onboarding.reviewTitle}</h2>
+            <h2 className="font-display text-base font-semibold mb-1">{t.onboarding.reviewTitle}</h2>
             <p className="text-xs text-[var(--text-secondary)]">{t.onboarding.reviewSub}</p>
           </div>
 
@@ -300,7 +299,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
                   {(vault.profile.primaryTrackKeywords || vault.profile.core_skills || []).slice(0, 14).map((sk: string) => (
                     <span
                       key={sk}
-                      className="px-2 py-0.5 rounded-md bg-[#d4af37]/15 text-[#d4af37] text-[11px] font-medium"
+                      className="px-2 py-0.5 rounded-md border border-indigo-500/30 bg-indigo-500/12 text-indigo-300 font-mono text-[11px] font-medium"
                     >
                       {sk}
                     </span>
@@ -320,10 +319,10 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
                   type="checkbox"
                   checked={!!f.confirmed}
                   onChange={(e) => toggleFact(f.id, e.target.checked)}
-                  className="mt-0.5 accent-[#d4af37]"
+                  className="mt-0.5 accent-indigo-500"
                 />
                 <div className="flex-1 min-w-0">
-                  <span className="font-mono text-[10px] text-[#d4af37] mr-2">[{f.id}]</span>
+                  <span className="font-mono text-[10px] text-indigo-400 mr-2">[{f.id}]</span>
                   <span>{f.text}</span>
                 </div>
               </label>
@@ -331,7 +330,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
           </div>
 
           <div className="flex justify-end">
-            <button type="button" onClick={onComplete} className="btn-gold px-6 py-2.5 text-xs">
+            <button type="button" onClick={onComplete} className="btn-zyren px-6 py-2.5 text-xs">
               {t.onboarding.finishSetup}
             </button>
           </div>

@@ -158,14 +158,15 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{t.settings.title}</h1>
+        <p className="zyren-kicker mb-1">ŽYREN FRAME // SYSTEM &amp; AI ROUTER</p>
+        <h1 className="font-display text-2xl font-bold tracking-tight">{t.settings.title}</h1>
         <p className="text-xs text-[var(--text-secondary)] mt-1">{t.settings.subtitle}</p>
       </div>
 
       {/* 1. Scoped Auto & Saved Presets */}
       <div className="card p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <Sliders className="w-4 h-4 text-[#d4af37]" />
+          <Sliders className="w-4 h-4 text-indigo-400" />
           <div>
             <h2 className="text-sm font-bold">{t.settings.autoSection}</h2>
             <p className="text-xs text-[var(--text-secondary)]">{t.settings.autoSub}</p>
@@ -179,7 +180,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
                 <div className="flex items-center gap-2">
                   <span className="font-bold">{p.name}</span>
                   {p.is_auto_default && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-[#d4af37]/15 text-[#d4af37] font-semibold">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-indigo-500/15 text-indigo-400 font-semibold">
                       {t.settings.autoDefault}
                     </span>
                   )}
@@ -267,7 +268,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
               className="input-clean w-full px-2 py-1.5"
             />
           </div>
-          <button type="submit" className="btn-gold py-1.5 px-3 inline-flex items-center justify-center gap-1">
+          <button type="submit" className="btn-zyren py-1.5 px-3 inline-flex items-center justify-center gap-1">
             <Plus className="w-3.5 h-3.5" />
             <span>{t.common.add}</span>
           </button>
@@ -278,7 +279,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
                 type="checkbox"
                 checked={newPreset.is_auto_default}
                 onChange={(e) => setNewPreset({ ...newPreset, is_auto_default: e.target.checked })}
-                className="accent-[#d4af37]"
+                className="accent-indigo-500"
               />
               <span>{t.settings.autoDefault}</span>
             </label>
@@ -287,7 +288,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
                 type="checkbox"
                 checked={newPreset.auto_draft}
                 onChange={(e) => setNewPreset({ ...newPreset, auto_draft: e.target.checked })}
-                className="accent-[#d4af37]"
+                className="accent-indigo-500"
               />
               <span>{t.settings.autoDraftToggle}</span>
             </label>
@@ -298,7 +299,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
       {/* 2. Optional Notifications & Connectors */}
       <div className="card p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <Mail className="w-4 h-4 text-[#d4af37]" />
+          <Mail className="w-4 h-4 text-indigo-400" />
           <div>
             <h2 className="text-sm font-bold">{t.settings.notificationsSection}</h2>
             <p className="text-xs text-[var(--text-secondary)]">{t.settings.notificationsSub}</p>
@@ -312,7 +313,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
               type="checkbox"
               checked={!!notif.gmail_digest_enabled}
               onChange={(e) => updateSettingsPatch({ notifications: { gmail_digest_enabled: e.target.checked } })}
-              className="accent-[#d4af37] w-4 h-4"
+              className="accent-indigo-500 w-4 h-4"
             />
           </label>
           <label className="card-elevated p-3.5 flex items-center justify-between gap-3 cursor-pointer">
@@ -323,7 +324,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
               onChange={(e) =>
                 updateSettingsPatch({ notifications: { gmail_remote_approval_enabled: e.target.checked } })
               }
-              className="accent-[#d4af37] w-4 h-4"
+              className="accent-indigo-500 w-4 h-4"
             />
           </label>
           <label className="card-elevated p-3.5 flex items-center justify-between gap-3 cursor-pointer">
@@ -332,7 +333,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
               type="checkbox"
               checked={!!notif.telegram_enabled}
               onChange={(e) => updateSettingsPatch({ notifications: { telegram_enabled: e.target.checked } })}
-              className="accent-[#d4af37] w-4 h-4"
+              className="accent-indigo-500 w-4 h-4"
             />
           </label>
           <label className="card-elevated p-3.5 flex items-center justify-between gap-3 cursor-pointer">
@@ -341,7 +342,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
               type="checkbox"
               checked={!!connectors.jobspy_guest_enabled}
               onChange={(e) => updateSettingsPatch({ connectors: { jobspy_guest_enabled: e.target.checked } })}
-              className="accent-[#d4af37] w-4 h-4"
+              className="accent-indigo-500 w-4 h-4"
             />
           </label>
         </div>
@@ -350,7 +351,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
       {/* 3. BYO AI Providers & Per-Stage Model Router */}
       <div className="card p-5 space-y-5">
         <div className="flex items-center gap-2">
-          <Cpu className="w-4 h-4 text-[#d4af37]" />
+          <Cpu className="w-4 h-4 text-indigo-400" />
           <div>
             <h2 className="text-sm font-bold">{t.settings.providersSection}</h2>
             <p className="text-xs text-[var(--text-secondary)]">{t.settings.providersSub}</p>
@@ -396,7 +397,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
                     <button
                       type="button"
                       onClick={() => handleSaveKey(envVar)}
-                      className="btn-gold px-2.5 py-1.5 text-[11px] inline-flex items-center gap-1"
+                      className="btn-zyren px-2.5 py-1.5 text-[11px] inline-flex items-center gap-1"
                     >
                       <KeyRound className="w-3 h-3" />
                       <span>{t.common.save}</span>
@@ -410,7 +411,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
                     onClick={() => handleTestProvider(pid)}
                     className="btn-ghost px-3 py-1 text-[11px] inline-flex items-center gap-1"
                   >
-                    <Zap className="w-3 h-3 text-[#d4af37]" />
+                    <Zap className="w-3 h-3 text-indigo-400" />
                     <span>{t.common.test}</span>
                   </button>
                   {testResults[pid] && (
@@ -453,7 +454,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
                       type="checkbox"
                       checked={!!cfg.enabled}
                       onChange={(e) => handleUpdateRouting(stage, { enabled: e.target.checked })}
-                      className="accent-[#d4af37]"
+                      className="accent-indigo-500"
                     />
                     <span className="font-mono font-semibold">{stage}</span>
                   </div>
@@ -504,7 +505,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
         <div className="grid md:grid-cols-2 gap-4">
           <div className="card p-5 space-y-3">
             <div className="flex items-center gap-2 text-xs font-bold">
-              <Terminal className="w-4 h-4 text-[#d4af37]" />
+              <Terminal className="w-4 h-4 text-indigo-400" />
               <span>{t.settings.mcpSection}</span>
             </div>
             <p className="text-xs text-[var(--text-secondary)]">{t.settings.mcpSub}</p>
@@ -514,7 +515,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
           <div className="card p-5 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold">
-                <Database className="w-4 h-4 text-[#d4af37]" />
+                <Database className="w-4 h-4 text-indigo-400" />
                 <span>Database Health & Atomic Backup</span>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">

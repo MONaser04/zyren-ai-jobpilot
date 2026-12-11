@@ -1,43 +1,194 @@
 @import "tailwindcss";
 
+@theme {
+  --color-void: #070B14;
+  --color-surface: #0B101E;
+  --color-surface-elevated: #11182B;
+  --color-indigo-core: #6366F1;
+  --color-indigo-deep: #4F46E5;
+  --color-violet-core: #8B5CF6;
+  --color-ice: #F8FAFC;
+  --color-emerald-core: #10B981;
+  --color-amber-core: #F59E0B;
+
+  --font-display: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 @layer base {
   :root {
-    --bg-canvas: #f7f8fa;
-    --bg-surface: #ffffff;
-    --bg-elevated: #f1f3f7;
-    --border-subtle: #e2e6ee;
-    --text-primary: #0f141e;
-    --text-secondary: #525d73;
-    --accent-gold: #b8911e;
-    --accent-gold-soft: rgba(184, 145, 30, 0.12);
+    --bg-canvas: #F8FAFC;
+    --bg-surface: #FFFFFF;
+    --bg-surface-glass: rgba(255, 255, 255, 0.88);
+    --bg-elevated: #F1F5F9;
+    --border-subtle: rgba(15, 23, 42, 0.10);
+    --border-accent: rgba(99, 102, 241, 0.42);
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+    --accent-primary: #4F46E5;
+    --accent-bright: #6366F1;
+    --accent-violet: #8B5CF6;
+    --accent-soft: rgba(99, 102, 241, 0.10);
+    --grid-line: rgba(15, 23, 42, 0.045);
+    --card-inset: rgba(255, 255, 255, 0.8);
+    --card-hover-bg: #FFFFFF;
+    --card-hover-shadow: 0 14px 36px -14px rgba(15, 23, 42, 0.14);
   }
 
   .dark {
-    --bg-canvas: #090a0d;
-    --bg-surface: #111318;
-    --bg-elevated: #171a22;
-    --border-subtle: #232836;
-    --text-primary: #f3f5f8;
-    --text-secondary: #9aa3b5;
-    --accent-gold: #d4af37;
-    --accent-gold-soft: rgba(212, 175, 55, 0.14);
+    --bg-canvas: #070B14;
+    --bg-surface: #0B101E;
+    --bg-surface-glass: rgba(11, 16, 30, 0.85);
+    --bg-elevated: #11182B;
+    --border-subtle: rgba(248, 250, 252, 0.085);
+    --border-accent: rgba(99, 102, 241, 0.50);
+    --text-primary: #F8FAFC;
+    --text-secondary: #94A3B8;
+    --accent-primary: #6366F1;
+    --accent-bright: #818CF8;
+    --accent-violet: #8B5CF6;
+    --accent-soft: rgba(99, 102, 241, 0.14);
+    --grid-line: rgba(248, 250, 252, 0.042);
+    --card-inset: rgba(248, 250, 252, 0.06);
+    --card-hover-bg: rgba(17, 24, 43, 0.94);
+    --card-hover-shadow: 0 14px 36px -14px rgba(7, 11, 20, 0.88);
+  }
+
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
   }
 
   body {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: "Inter", system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  html[dir="rtl"] body {
-    font-family: "Cairo", "Inter", system-ui, sans-serif;
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  html[dir="rtl"] body,
+  html[dir="rtl"] h1,
+  html[dir="rtl"] h2,
+  html[dir="rtl"] h3,
+  html[dir="rtl"] h4 {
+    font-family: 'Cairo', 'Inter', system-ui, sans-serif;
+    letter-spacing: 0;
+  }
+
+  code, pre, kbd, samp, .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  :focus-visible {
+    outline: 2px solid #6366F1;
+    outline-offset: 2px;
   }
 }
 
-.card {
-  background-color: var(--bg-surface);
+/* Signature ŽYREN FRAME Blueprint Grid + Ambient Studio Glow */
+.bg-blueprint-grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 18%, #000 48%, transparent 100%);
+}
+
+.ambient-glow {
+  position: fixed;
+  top: -180px;
+  left: 52%;
+  transform: translateX(-50%);
+  width: 780px;
+  height: 360px;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: 9999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(99, 102, 241, 0.16) 0%,
+    rgba(139, 92, 246, 0.08) 45%,
+    transparent 72%
+  );
+  filter: blur(42px);
+}
+
+html:not(.dark) .ambient-glow {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(99, 102, 241, 0.10) 0%,
+    rgba(139, 92, 246, 0.05) 45%,
+    transparent 72%
+  );
+}
+
+/* Signature ŽYREN FRAME Architectural Card with Cursor Spotlight */
+.card,
+.frame-card {
+  background-color: var(--bg-surface-glass);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 0 var(--card-inset);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
+}
+
+.frame-card-interactive {
+  position: relative;
+  overflow: hidden;
+}
+
+.frame-card-interactive::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    360px circle at var(--spot-x, 50%) var(--spot-y, 0%),
+    rgba(99, 102, 241, 0.13),
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.frame-card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-accent);
+  background-color: var(--card-hover-bg);
+  box-shadow:
+    inset 0 1px 0 0 rgba(139, 92, 246, 0.25),
+    var(--card-hover-shadow);
+}
+
+.frame-card-interactive:hover::before {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame-card-interactive:hover {
+    transform: none;
+  }
+  .frame-card-interactive::before {
+    display: none;
+  }
 }
 
 .card-elevated {
@@ -46,18 +197,40 @@
   border-radius: 12px;
 }
 
-.btn-gold {
-  background: linear-gradient(135deg, #d4af37 0%, #b8911e 100%);
-  color: #090a0d;
+/* Signature ŽYREN FRAME Dashed Slot Container */
+.frame-slot {
+  background: linear-gradient(180deg, rgba(11, 16, 30, 0.72) 0%, rgba(7, 11, 20, 0.90) 100%);
+  border: 1px dashed rgba(99, 102, 241, 0.40);
+  box-shadow: inset 0 1px 0 0 rgba(99, 102, 241, 0.12);
+  border-radius: 16px;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+html:not(.dark) .frame-slot {
+  background: linear-gradient(180deg, rgba(238, 242, 255, 0.65) 0%, rgba(248, 250, 252, 0.95) 100%);
+  border-color: rgba(79, 70, 229, 0.35);
+}
+
+.frame-slot:hover {
+  border-color: rgba(139, 92, 246, 0.72);
+}
+
+/* Primary Indigo/Violet Action Button (ŽYREN FRAME Signature) */
+.btn-zyren {
+  background: linear-gradient(135deg, #6366F1 0%, #4F46E5 55%, #7C3AED 100%);
+  color: #F8FAFC;
   font-weight: 600;
   border-radius: 10px;
-  transition: opacity 0.15s ease, transform 0.1s ease;
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  box-shadow: 0 1px 2px rgba(7, 11, 20, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: filter 150ms ease, transform 100ms ease, box-shadow 150ms ease;
 }
-.btn-gold:hover:not(:disabled) {
-  opacity: 0.92;
+.btn-zyren:hover:not(:disabled) {
+  filter: brightness(1.1);
+  box-shadow: 0 6px 20px -6px rgba(99, 102, 241, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
-.btn-gold:disabled {
-  opacity: 0.5;
+.btn-zyren:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -66,10 +239,10 @@
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
   border-radius: 10px;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
 }
 .btn-ghost:hover:not(:disabled) {
-  border-color: var(--accent-gold);
+  border-color: rgba(99, 102, 241, 0.55);
 }
 
 .input-clean {
@@ -78,10 +251,20 @@
   color: var(--text-primary);
   border-radius: 10px;
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .input-clean:focus {
-  border-color: var(--accent-gold);
+  border-color: #6366F1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
+}
+
+.zyren-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-bright);
 }
 
 /* Subtle custom scrollbars */
@@ -93,9 +276,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(148, 163, 184, 0.24);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(212, 175, 55, 0.5);
+  background: rgba(99, 102, 241, 0.55);
 }

@@ -1,15 +1,18 @@
 <div align="center">
 
+<img src="frontend/public/brand/zyren-mark-2d.png" alt="ŽYREN Isometric Mark" width="76" />
+
 # ŽYREN AI JobPilot
 
-### Sovereign, Local-First AI Career Copilot & Event-Driven Job Triage Control Plane
+### Sovereign, Local-First AI Career Copilot · Part of the [ŽYREN FRAME](https://zyrenframe.com) Engineering Ecosystem
 
-[![Version](https://img.shields.io/badge/version-2.0.0-D4AF37?style=for-the-badge)](UPGRADE_PLAN_V2.md)
+[![ŽYREN FRAME](https://img.shields.io/badge/ŽYREN_FRAME-Unified_Brand-6366F1?style=for-the-badge)](https://zyrenframe.com/brand/)
+[![Version](https://img.shields.io/badge/version-2.0.0-8B5CF6?style=for-the-badge)](UPGRADE_PLAN_V2.md)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](requirements.txt)
 [![React 19 + TS](https://img.shields.io/badge/React_19-TypeScript_5-61DAFB?style=for-the-badge&logo=react&logoColor=black)](frontend/package.json)
-[![FastAPI](https://img.shields.io/badge/FastAPI-SQLite_FTS5-009688?style=for-the-badge&logo=fastapi&logoColor=white)](backend/main.py)
+[![FastAPI](https://img.shields.io/badge/FastAPI-SQLite_FTS5-10B981?style=for-the-badge&logo=fastapi&logoColor=white)](backend/main.py)
 [![n8n 2.45](https://img.shields.io/badge/n8n-2.45_Task_Runners-EA4B71?style=for-the-badge&logo=n8n&logoColor=white)](workflows/)
-[![MCP Ready](https://img.shields.io/badge/MCP-Stdio_Server-111318?style=for-the-badge)](backend/mcp_server.py)
+[![MCP Ready](https://img.shields.io/badge/MCP-Stdio_Server-0B101E?style=for-the-badge)](backend/mcp_server.py)
 
 **Stop wasting LLM tokens on 10,000-job blind scrapes and unwanted cover letters.**  
 Upload your CV (`.pdf` or `.docx`), filter jobs dynamically by **exact calendar days, hours, companies, or job boards**, and draft zero-hallucination DIN A4 cover letters **only after you approve the role**.
@@ -36,13 +39,13 @@ Most open-source job bots scrape thousands of roles blindly, lock you into one p
   - Save unlimited **Scope Presets** (e.g., *Last 24h Fresh Daily*, *Last 48h Watchlist*, *Weekend 3-Day Catch-up*) with hard daily AI caps.
   - `n8n 2.45.0` + external Python Task Runners handle durable schedules, retries, and optional Gmail notifications, while the lean FastAPI Control Plane + React 19 SPA deliver sub-10ms browsing and live SSE progress updates.
 - **Bring Your Own AI (BYO) & Per-Stage Model Router:** Plug in **NVIDIA NIM**, **Google Gemini** (including optional `gemini-decision-1`), **OpenAI**, **Anthropic Claude**, **OpenRouter**, or **Local Ollama / LM Studio** — toggle stages ON/OFF or swap models independently from the UI.
-- **Accessible 2026 UI for Everyone:** Obsidian **Dark / Light** theme toggle, instant **English (LTR) ↔ العربية (RTL)** mirroring, and **Simple Mode** vs **Advanced Mode**.
+- **Accessible 2026 ŽYREN FRAME UI:** Built on the unified **ŽYREN FRAME** visual system (`#070B14` Void Canvas, `#0B101E` Deep Surface, `#6366F1` Indigo Core, `#8B5CF6` Violet Core, Space Grotesk + Inter + JetBrains Mono + Cairo RTL, blueprint grid & spotlight frame cards) with **Dark / Light** toggle, instant **English (LTR) ↔ العربية (RTL)** mirroring, and **Simple vs Advanced** modes.
 
 ---
 
 ## 🖼️ Live Interface Showcase
 
-### Command Center (Dark Mode — Obsidian & Gold)
+### Command Center (ŽYREN FRAME Dark Mode — Void & Indigo/Violet)
 ![Overview Command Center](assets/overview-dark.png)
 
 ### Dynamic Job Inbox — Multi-Date Calendar Picker, Company/Source Facets & Approve-First Reader

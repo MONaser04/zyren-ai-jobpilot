@@ -96,8 +96,8 @@ export const DateScopePicker: React.FC<DateScopePickerProps> = ({
           onClick={() => onChange({ date_mode: 'all', specific_dates: [], date_from: '', date_to: '', page: 1 })}
           className={`px-2.5 py-1.5 text-xs rounded-lg border transition ${
             scope.date_mode === 'all'
-              ? 'border-[#d4af37] bg-[#d4af37]/15 text-[#d4af37] font-semibold'
-              : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              ? 'border-indigo-500 bg-indigo-500/15 text-indigo-400 font-semibold'
+              : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-indigo-500/40'
           }`}
         >
           {t.inbox.allDates}
@@ -120,10 +120,10 @@ export const DateScopePicker: React.FC<DateScopePickerProps> = ({
                   page: 1,
                 })
               }
-              className={`px-2.5 py-1.5 text-xs rounded-lg border transition ${
+              className={`px-2.5 py-1.5 text-xs font-mono rounded-lg border transition ${
                 active
-                  ? 'border-[#d4af37] bg-[#d4af37]/15 text-[#d4af37] font-semibold'
-                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  ? 'border-indigo-500 bg-indigo-500/15 text-indigo-400 font-semibold'
+                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-indigo-500/40'
               }`}
             >
               {t.inbox[opt.labelKey]}
@@ -136,23 +136,23 @@ export const DateScopePicker: React.FC<DateScopePickerProps> = ({
           onClick={() => setOpen((v) => !v)}
           className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border transition ${
             scope.date_mode === 'specific_dates' || scope.date_mode === 'range'
-              ? 'border-[#d4af37] bg-[#d4af37]/15 text-[#d4af37] font-semibold'
-              : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              ? 'border-indigo-500 bg-indigo-500/15 text-indigo-400 font-semibold'
+              : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-indigo-500/40'
           }`}
         >
-          <Calendar className="w-3.5 h-3.5" />
+          <Calendar className="w-3.5 h-3.5 text-violet-400" />
           <span>{scope.date_mode === 'specific_dates' || scope.date_mode === 'range' ? activeSummary : t.inbox.specificDates}</span>
         </button>
       </div>
 
       {open && (
         <div
-          className={`absolute z-40 mt-2 w-80 card p-4 shadow-2xl ${isRtl ? 'right-0' : 'left-0'}`}
-          style={{ boxShadow: '0 20px 50px rgba(0,0,0,0.45)' }}
+          className={`absolute z-40 mt-2 w-80 card p-4 backdrop-blur-xl ${isRtl ? 'right-0' : 'left-0'}`}
+          style={{ boxShadow: '0 20px 55px rgba(7, 11, 20, 0.55)' }}
         >
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2 text-xs font-semibold">
-              <Calendar className="w-4 h-4 text-[#d4af37]" />
+              <Calendar className="w-4 h-4 text-indigo-400" />
               <span>{t.inbox.specificDates}</span>
             </div>
             <button
@@ -174,7 +174,7 @@ export const DateScopePicker: React.FC<DateScopePickerProps> = ({
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="text-xs font-semibold">{monthLabel}</span>
+            <span className="font-display text-xs font-semibold">{monthLabel}</span>
             <button
               type="button"
               onClick={() => setViewDate(new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1))}
@@ -184,7 +184,7 @@ export const DateScopePicker: React.FC<DateScopePickerProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-[var(--text-secondary)] mb-1">
+          <div className="grid grid-cols-7 gap-1 text-center font-mono text-[10px] text-[var(--text-secondary)] mb-1">
             {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
               <div key={d} className="py-1 font-medium">
                 {d}
@@ -204,17 +204,17 @@ export const DateScopePicker: React.FC<DateScopePickerProps> = ({
                   onClick={() => toggleDate(cell.iso!)}
                   className={`relative flex flex-col items-center justify-center h-9 rounded-lg text-xs transition border ${
                     selected
-                      ? 'bg-[#d4af37] text-[#090a0d] font-bold border-[#d4af37]'
+                      ? 'bg-indigo-600 text-white font-bold border-indigo-400'
                       : count > 0
-                        ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[#d4af37]'
+                        ? 'border-indigo-500/30 bg-indigo-500/10 hover:border-indigo-400'
                         : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
                   }`}
                 >
                   <span>{cell.day}</span>
                   {count > 0 && (
                     <span
-                      className={`text-[9px] leading-none mt-0.5 ${
-                        selected ? 'text-[#090a0d]/80 font-bold' : 'text-[#d4af37]'
+                      className={`font-mono text-[9px] leading-none mt-0.5 ${
+                        selected ? 'text-indigo-100 font-bold' : 'text-indigo-400 font-semibold'
                       }`}
                     >
                       {count}
@@ -226,8 +226,8 @@ export const DateScopePicker: React.FC<DateScopePickerProps> = ({
           </div>
 
           <div className="border-t border-[var(--border-subtle)] pt-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold mb-2 text-[var(--text-secondary)]">
-              <Clock className="w-3.5 h-3.5 text-[#d4af37]" />
+            <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold mb-2 text-[var(--text-secondary)]">
+              <Clock className="w-3.5 h-3.5 text-indigo-400" />
               <span>{t.inbox.dateRange}</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -244,7 +244,7 @@ export const DateScopePicker: React.FC<DateScopePickerProps> = ({
                       page: 1,
                     })
                   }
-                  className="input-clean w-full px-2 py-1 text-xs"
+                  className="input-clean w-full px-2 py-1 text-xs font-mono"
                 />
               </div>
               <div>
@@ -260,7 +260,7 @@ export const DateScopePicker: React.FC<DateScopePickerProps> = ({
                       page: 1,
                     })
                   }
-                  className="input-clean w-full px-2 py-1 text-xs"
+                  className="input-clean w-full px-2 py-1 text-xs font-mono"
                 />
               </div>
             </div>

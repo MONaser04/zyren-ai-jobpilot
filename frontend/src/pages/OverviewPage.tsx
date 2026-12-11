@@ -74,9 +74,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
       {/* Header + Primary Actions */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t.overview.title}</h1>
+          <p className="zyren-kicker mb-1">ŽYREN FRAME // COMMAND CENTER</p>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">{t.overview.title}</h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">{t.overview.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -86,14 +87,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             onClick={handleHarvest}
             className="btn-ghost px-4 py-2 text-xs font-semibold inline-flex items-center gap-2"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'harvest' ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-indigo-400 ${busyAction === 'harvest' ? 'animate-spin' : ''}`} />
             <span>{t.overview.pullFresh}</span>
           </button>
           <button
             type="button"
             disabled={!!busyAction}
             onClick={() => handleScopedAuto()}
-            className="btn-gold px-4 py-2 text-xs inline-flex items-center gap-2"
+            className="btn-zyren px-4 py-2 text-xs inline-flex items-center gap-2"
           >
             <Zap className="w-3.5 h-3.5" />
             <span>{t.overview.runScopedAuto}</span>
@@ -103,13 +104,13 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
       {/* Onboarding CTA Banner if CV not yet uploaded */}
       {data && !data.onboarding_completed && (
-        <div className="card p-5 border-[#d4af37]/60 bg-gradient-to-r from-[#d4af37]/10 to-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="frame-card frame-card-interactive p-5 border-indigo-500/45 bg-gradient-to-r from-indigo-500/12 via-violet-500/8 to-transparent flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#d4af37]/20 text-[#d4af37] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold">{t.overview.needsOnboardingTitle}</h2>
+              <h2 className="font-display text-sm font-bold">{t.overview.needsOnboardingTitle}</h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5 max-w-xl">
                 {t.overview.needsOnboardingBody}
               </p>
@@ -118,7 +119,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('onboarding')}
-            className="btn-gold px-5 py-2.5 text-xs shrink-0 inline-flex items-center gap-2"
+            className="btn-zyren px-5 py-2.5 text-xs shrink-0 inline-flex items-center gap-2"
           >
             <span>{t.overview.startOnboarding}</span>
             <ArrowRight className="w-4 h-4" />
@@ -133,14 +134,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             label: t.overview.kpiFresh,
             val: data?.fresh_24h ?? 0,
             icon: Clock,
-            accent: 'text-[#d4af37]',
+            accent: 'text-indigo-400',
             onClick: () => onOpenScopeInInbox({ date_mode: 'relative_hours', relative_hours: 24, page: 1 }),
           },
           {
             label: t.overview.kpiInbox,
             val: data?.totals?.inbox_new ?? 0,
             icon: Briefcase,
-            accent: 'text-sky-400',
+            accent: 'text-violet-400',
             onClick: () => onOpenScopeInInbox({ triage_statuses: ['new'], page: 1 }),
           },
           {
@@ -164,13 +165,13 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               key={kpi.label}
               type="button"
               onClick={kpi.onClick}
-              className="card p-5 text-start hover:border-[#d4af37]/60 transition group"
+              className="frame-card frame-card-interactive p-5 text-start"
             >
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs text-[var(--text-secondary)] font-medium">{kpi.label}</span>
                 <Icon className={`w-4 h-4 ${kpi.accent}`} />
               </div>
-              <div className="text-3xl font-bold tracking-tight">{kpi.val}</div>
+              <div className="font-display text-3xl font-bold tracking-tight">{kpi.val}</div>
             </button>
           );
         })}
@@ -180,27 +181,27 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <div className="card p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h2 className="text-sm font-bold">{t.overview.presetsTitle}</h2>
+            <h2 className="font-display text-sm font-bold">{t.overview.presetsTitle}</h2>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">{t.overview.presetsSubtitle}</p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('inbox')}
-            className="text-xs text-[#d4af37] hover:underline font-medium"
+            className="font-mono text-xs text-indigo-400 hover:text-indigo-300 hover:underline font-medium"
           >
-            {t.overview.openInbox}
+            {t.overview.openInbox} →
           </button>
         </div>
 
         <div className="grid md:grid-cols-3 gap-3">
           {presets.map((p) => (
-            <div key={p.id} className="card-elevated p-4 flex flex-col justify-between gap-3">
+            <div key={p.id} className="frame-card frame-card-interactive p-4 flex flex-col justify-between gap-3">
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-xs font-bold">{p.name}</span>
+                  <span className="font-display text-xs font-bold">{p.name}</span>
                   {p.is_auto_default && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-[#d4af37]/15 text-[#d4af37] font-semibold">
-                      Auto
+                    <span className="px-2 py-0.5 rounded border border-indigo-500/35 bg-indigo-500/12 font-mono text-[10px] text-indigo-400 font-semibold">
+                      AUTO
                     </span>
                   )}
                 </div>
@@ -218,7 +219,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   type="button"
                   disabled={!!busyAction}
                   onClick={() => handleScopedAuto(p.id)}
-                  className="btn-gold px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
+                  className="btn-zyren px-3 py-1.5 text-[11px] inline-flex items-center gap-1"
                 >
                   <Play className="w-3 h-3" />
                   <span>{t.overview.runWithPreset}</span>
@@ -232,29 +233,29 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       {/* Bottom Row: Today Activity + Recent Runs */}
       <div className="grid lg:grid-cols-3 gap-4">
         <div className="card p-5 space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+          <h3 className="font-mono text-[11px] font-semibold uppercase tracking-widest text-indigo-400">
             {t.overview.aiSpendToday}
           </h3>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="card-elevated p-3">
               <div className="text-[var(--text-secondary)] text-[11px]">{t.overview.llmCalls}</div>
-              <div className="text-lg font-bold mt-0.5">{data?.today_spend?.llm_calls ?? 0}</div>
+              <div className="font-mono text-lg font-bold mt-0.5">{data?.today_spend?.llm_calls ?? 0}</div>
             </div>
             <div className="card-elevated p-3">
               <div className="text-[var(--text-secondary)] text-[11px]">{t.overview.draftsCreated}</div>
-              <div className="text-lg font-bold mt-0.5">{data?.today_spend?.drafts_created ?? 0}</div>
+              <div className="font-mono text-lg font-bold mt-0.5">{data?.today_spend?.drafts_created ?? 0}</div>
             </div>
             <div className="card-elevated p-3">
               <div className="text-[var(--text-secondary)] text-[11px]">{t.overview.verifiedFacts}</div>
-              <div className="text-lg font-bold mt-0.5">{data?.confirmed_facts ?? 0}</div>
+              <div className="font-mono text-lg font-bold mt-0.5">{data?.confirmed_facts ?? 0}</div>
             </div>
             <div className="card-elevated p-3">
               <div className="text-[var(--text-secondary)] text-[11px]">{t.overview.activeSources}</div>
-              <div className="text-lg font-bold mt-0.5">{data?.sources_enabled ?? 0}</div>
+              <div className="font-mono text-lg font-bold mt-0.5">{data?.sources_enabled ?? 0}</div>
             </div>
           </div>
           {advanced && data?.tiers && (
-            <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+            <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between font-mono text-[11px] text-[var(--text-secondary)]">
               <span>Tier A: <strong className="text-emerald-400">{data.tiers.tier_a}</strong></span>
               <span>Tier B: <strong className="text-amber-400">{data.tiers.tier_b}</strong></span>
               <span>Tier C: <strong>{data.tiers.tier_c}</strong></span>
@@ -263,7 +264,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
 
         <div className="card p-5 lg:col-span-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-3">
+          <h3 className="font-mono text-[11px] font-semibold uppercase tracking-widest text-indigo-400 mb-3">
             {t.overview.recentRuns}
           </h3>
           {!data?.recent_runs?.length ? (
@@ -278,12 +279,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                         r.status === 'ok'
                           ? 'bg-emerald-400'
                           : r.status === 'running'
-                            ? 'bg-[#d4af37] animate-pulse'
-                            : 'bg-red-400'
+                            ? 'bg-indigo-400 animate-pulse'
+                            : 'bg-rose-400'
                       }`}
                     />
-                    <span className="font-semibold capitalize">{r.run_type}</span>
-                    <span className="text-[11px] text-[var(--text-secondary)]">({r.trigger_src})</span>
+                    <span className="font-mono font-semibold">{r.run_type}</span>
+                    <span className="font-mono text-[11px] text-[var(--text-secondary)]">({r.trigger_src})</span>
                   </div>
                   <span className="text-[11px] text-[var(--text-secondary)] font-mono shrink-0">
                     {r.started_at?.slice(0, 16).replace('T', ' ')}

@@ -143,7 +143,8 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
     <div className="space-y-6 max-w-6xl mx-auto">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t.vault.title}</h1>
+          <p className="zyren-kicker mb-1">ŽYREN FRAME // CAREER VAULT</p>
+          <h1 className="font-display text-2xl font-bold tracking-tight">{t.vault.title}</h1>
           <p className="text-xs text-[var(--text-secondary)] mt-1">{t.vault.subtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -180,7 +181,7 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
             type="button"
             disabled={busy}
             onClick={() => cvRef.current?.click()}
-            className="btn-gold px-4 py-2 text-xs inline-flex items-center gap-1.5"
+            className="btn-zyren px-4 py-2 text-xs inline-flex items-center gap-1.5"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>{t.vault.reuploadCv}</span>
@@ -192,7 +193,7 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
       <form onSubmit={handleSaveProfile} className="card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold">{t.vault.profileSection}</h2>
-          <button type="submit" disabled={busy} className="btn-gold px-4 py-1.5 text-xs inline-flex items-center gap-1.5">
+          <button type="submit" disabled={busy} className="btn-zyren px-4 py-1.5 text-xs inline-flex items-center gap-1.5">
             <Save className="w-3.5 h-3.5" />
             <span>{t.vault.saveProfile}</span>
           </button>
@@ -290,7 +291,7 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
             type="button"
             disabled={busy || !linkUrl.trim()}
             onClick={handleAddLink}
-            className="btn-gold px-4 py-2 text-xs inline-flex items-center gap-1.5"
+            className="btn-zyren px-4 py-2 text-xs inline-flex items-center gap-1.5"
           >
             <LinkIcon className="w-3.5 h-3.5" />
             <span>{t.common.add}</span>
@@ -306,7 +307,7 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
                   <div className="text-[10px] text-[var(--text-secondary)] uppercase">{d.doc_role}</div>
                 </div>
                 {d.url && (
-                  <a href={d.url} target="_blank" rel="noreferrer" className="text-[#d4af37] text-[11px] hover:underline">
+                  <a href={d.url} target="_blank" rel="noreferrer" className="text-indigo-400 text-[11px] hover:underline">
                     Link
                   </a>
                 )}
@@ -346,7 +347,7 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
             <option value="language">Language</option>
             <option value="certification">Certification</option>
           </select>
-          <button type="submit" className="btn-gold px-4 py-2 text-xs inline-flex items-center gap-1.5">
+          <button type="submit" className="btn-zyren px-4 py-2 text-xs inline-flex items-center gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             <span>{t.vault.addFact}</span>
           </button>
@@ -366,10 +367,10 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
                     await api.updateFact(f.id, { confirmed: e.target.checked });
                     await load();
                   }}
-                  className="mt-0.5 accent-[#d4af37]"
+                  className="mt-0.5 accent-indigo-500"
                 />
                 <div className="min-w-0">
-                  <span className="font-mono text-[10px] text-[#d4af37] mr-2">[{f.id}]</span>
+                  <span className="font-mono text-[10px] text-indigo-400 mr-2">[{f.id}]</span>
                   <span className={f.confirmed ? '' : 'line-through opacity-50'}>{f.text}</span>
                 </div>
               </label>

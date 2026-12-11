@@ -289,8 +289,8 @@ def _llm_analyze_cv(
             temperature=0.0,
         )
         if isinstance(res.parsed, dict):
-            return res.parsed, f"{res.provider_id}:{res.model_id}", ""
-        return None, f"{res.provider_id}:{res.model_id}", "Model returned non-object JSON."
+            return res.parsed, f"{res.provider_used}:{res.model_used}", ""
+        return None, f"{res.provider_used}:{res.model_used}", "Model returned non-object JSON."
     except Exception as exc:
         logger.warning("LLM onboarding analysis failed (%s)", exc)
         return None, "", str(exc)[:280]

@@ -567,7 +567,12 @@ class UniversalModelRouter:
         if not p:
             return {"ok": False, "error": f"Unknown provider {provider_id!r}"}
         models = p.get("models") or []
-        chosen = model_id or (models[0]["id"] if models else "")
+        chat_models = [
+            m for m in models
+            if isinstance(m, dict) and any(r in (m.get("roles") or []) for r in ("onboarding", "analyzer", "drafter", "critic"))
+        ]
+        default_m = (chat_models[0]["id"] if chat_models else (models[0]["id"] if models else ""))
+        chosen = model_id or default_m
         if not chosen:
             return {"ok": False, "error": "No model specified for provider test"}
         target = self._resolve_target(provider_id, chosen)

@@ -36,14 +36,21 @@ _LINKEDIN_URL_RE = re.compile(r"https?://(?:www\.)?linkedin\.com/in/([A-Za-z0-9\
 
 _SECTION_MAP: Final[dict[str, str]] = {
     "education": "education",
+    "bildungsweg": "education",
     "akademische ausbildung": "education",
     "ausbildung": "education",
+    "studium": "education",
     "experience": "experience",
     "work experience": "experience",
     "berufserfahrung": "experience",
+    "praxiserfahrung": "experience",
     "projects": "projects",
+    "projekte": "projects",
+    "ausgewählte projekte": "projects",
     "weiterbildung & selbststudium": "projects",
     "skills": "skills",
+    "kenntnisse": "skills",
+    "technische kenntnisse": "skills",
     "skills & languages": "skills",
     "it-kenntnisse und sprachen": "skills",
     "languages": "languages",
@@ -53,6 +60,7 @@ _SECTION_MAP: Final[dict[str, str]] = {
     "volunteering": "volunteering",
     "ehrenamtliches engagement": "volunteering",
 }
+_DATE_TOKEN_RE = re.compile(r"^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$|^\d{4}$")
 
 
 def extract_text_from_docx(raw_bytes: bytes) -> tuple[str, list[dict[str, str]]]:
@@ -137,6 +145,10 @@ def extract_text_from_pdf(raw_bytes: bytes) -> tuple[str, list[dict[str, str]]]:
         if mapped:
             section = mapped
             continue
+        if len(ln) <= 32 and ln.isupper() and " " not in ln:
+            continue
+        if _DATE_TOKEN_RE.match(ln):
+            continue
         low = ln.lower()
         if any(low.startswith(p) for p in _PII_PREFIXES):
             continue
@@ -188,15 +200,23 @@ def _heuristic_profile_from_cv(raw_text: str, facts: list[dict[str, str]]) -> di
     li_m = _LINKEDIN_URL_RE.search(raw_text)
     linkedin_url = f"https://linkedin.com/in/{li_m.group(1)}" if li_m else ""
 
-    # Extract top meaningful words/skills from skills/experience facts
+    # Extract top meaningful words/skills from skills/experience facts (filtering dates & candidate name)
     skill_tokens: list[str] = []
     seen_kw: set[str] = set()
+    name_parts = {w.lower() for w in display_name.split() if len(w) >= 2}
     for f in facts:
         if f.get("category") in ("skills", "projects", "experience"):
             val = f["text"].split(":", 1)[-1]
-            for piece in re.split(r"[,/|;()]+", val):
-                tok = piece.strip()
-                if 2 <= len(tok) <= 28 and tok.lower() not in seen_kw and not tok.isdigit():
+            for piece in re.split(r"[,/|;()•·]+", val):
+                tok = piece.strip(" :-–—")
+                if (
+                    2 <= len(tok) <= 28
+                    and tok.lower() not in seen_kw
+                    and not tok.isdigit()
+                    and not _DATE_TOKEN_RE.match(tok)
+                    and tok.lower() not in name_parts
+                    and tok.lower() != display_name.lower()
+                ):
                     seen_kw.add(tok.lower())
                     skill_tokens.append(tok)
                     if len(skill_tokens) >= 14:
@@ -209,7 +229,7 @@ def _heuristic_profile_from_cv(raw_text: str, facts: list[dict[str, str]]) -> di
         "displayName": display_name,
         "headerLine": " | ".join(header_parts),
         "senderCity": "",
-        "headline": " / ".join(skill_tokens[:4]) if skill_tokens else "",
+        "headline": (lines[1] if len(lines) > 1 and len(lines[1]) <= 90 else " / ".join(skill_tokens[:3])),
         "summary": (lines[1] if len(lines) > 1 else "")[:240],
         "targetRoles": [],
         "preferredDomains": skill_tokens[:5],
@@ -224,38 +244,41 @@ def _llm_analyze_cv(
     raw_text: str,
     supplemental_text: str,
     router: UniversalModelRouter | None = None,
-) -> dict[str, Any] | None:
-    """Use configured onboarding LLM (any BYO provider) with bounded 25s timeout so UI never hangs."""
-    active_router = router or UniversalModelRouter(timeout_seconds=25.0)
+) -> tuple[dict[str, Any] | None, str, str]:
+    """Use configured onboarding LLM (any BYO provider) to extract crisp atomic facts + rich search profile."""
+    active_router = router or UniversalModelRouter(timeout_seconds=45.0)
     if not active_router.is_role_enabled("onboarding"):
-        return None
-    scrubbed_cv = scrub_contact_pii(raw_text)[:12000]
-    scrubbed_sup = scrub_contact_pii(supplemental_text)[:4000]
+        return None, "", "Onboarding AI stage is disabled in Settings & AI."
+    scrubbed_cv = scrub_contact_pii(raw_text)[:14000]
+    scrubbed_sup = scrub_contact_pii(supplemental_text)[:5000]
     prompt = (
         "You are an expert career intake analyst for ANY profession worldwide.\n"
-        "Analyze the uploaded CV (and optional supplemental context) and return a single strict JSON object with:\n"
+        "Analyze the uploaded CV (and any supplemental docs/links like GitHub/LinkedIn) and return ONE strict JSON object:\n"
         "1. `profile`: {\n"
-        '   "displayName": "string (candidate name if present, else empty)",\n'
-        '   "senderCity": "string (city if present, else empty)",\n'
-        '   "headline": "concise professional headline matching their field",\n'
+        '   "displayName": "candidate full name (clean, no dates/cities)",\n'
+        '   "senderCity": "city/location only (e.g. Saarbrücken)",\n'
+        '   "headline": "clean professional headline in 4-10 words (NEVER include dates, cities, or candidate name)",\n'
         '   "summary": "2-sentence truthful professional summary",\n'
-        '   "targetRoles": ["3 to 6 realistic job titles they qualify for"],\n'
+        '   "targetRoles": ["3 to 6 realistic job titles matching their exact career stage and constraints"],\n'
         '   "preferredDomains": ["3 to 6 domain/industry areas"],\n'
-        '   "primaryTrackKeywords": ["8 to 12 core skills/tools/credentials from the CV"],\n'
-        '   "secondaryTrackKeywords": ["5 to 8 adjacent/supporting skills"],\n'
+        '   "primaryTrackKeywords": ["8 to 12 REAL technical/domain skills or tools ONLY — NEVER names, cities, dates, or section headings"],\n'
+        '   "secondaryTrackKeywords": ["5 to 8 supporting skills/tools"],\n'
         '   "completedDegrees": ["completed degrees if any"],\n'
         '   "studentStatus": "current student/enrollment status if any, else empty",\n'
         '   "languages": [{"language": "e.g. German", "cefr": "A1..C2 or Native"}],\n'
-        '   "suggestedSearchQuery": "short 2-4 word search query for job boards"\n'
+        '   "suggestedSearchQuery": "short 2-4 word job search query"\n'
         "}\n"
-        "2. `atomic_facts`: array of 15 to 45 single-claim, 100% factual statements strictly grounded in the CV "
-        "(zero fabrication, zero contact PII like email/phone/street address). Each item:\n"
-        '   {"text": "atomic claim with dates/numbers preserved", "category": "education|experience|projects|skills|languages|certifications|general"}\n'
+        "2. `atomic_facts`: array of 15 to 35 crisp, complete, single-claim factual statements strictly grounded in the CV/links.\n"
+        "   RULES for atomic_facts:\n"
+        "   - NEVER emit bare names, bare dates, or bare section headings like 'BILDUNGSWEG' or 'SKILLS'.\n"
+        "   - Merge multi-line CV entries (e.g. dates + institution + role + achievements) into complete, clear, self-contained sentences.\n"
+        "   - Zero fabrication, zero contact PII (email/phone/street).\n"
+        '   - Each item: {"text": "complete factual claim", "category": "education|experience|projects|skills|languages|certifications|general"}\n'
         "Return ONLY valid JSON."
     )
     user_msg = f"PRIMARY CV TEXT:\n{scrubbed_cv}"
     if scrubbed_sup:
-        user_msg += f"\n\nSUPPLEMENTAL CONTEXT:\n{scrubbed_sup}"
+        user_msg += f"\n\nSUPPLEMENTAL DOCS & LINKS:\n{scrubbed_sup}"
 
     try:
         res = active_router.complete_json(
@@ -265,10 +288,12 @@ def _llm_analyze_cv(
             schema=None,
             temperature=0.0,
         )
-        return res.parsed if isinstance(res.parsed, dict) else None
+        if isinstance(res.parsed, dict):
+            return res.parsed, f"{res.provider_id}:{res.model_id}", ""
+        return None, f"{res.provider_id}:{res.model_id}", "Model returned non-object JSON."
     except Exception as exc:
-        logger.info("LLM onboarding analysis unavailable (%s); using deterministic CV parser fallback", exc)
-        return None
+        logger.warning("LLM onboarding analysis failed (%s)", exc)
+        return None, "", str(exc)[:280]
 
 
 def _sync_facts_to_db(
@@ -377,11 +402,14 @@ def ingest_primary_cv(
     sup_text = "\n\n".join(f"[{r['title']}] {r['text_excerpt']}" for r in sup_rows if r["text_excerpt"])
 
     heuristic_prof = _heuristic_profile_from_cv(raw_text, parsed_facts)
+    ai_result: dict[str, Any] | None = None
+    ai_model_used = ""
+    ai_error = ""
     if use_llm:
         event_bus.publish("cv_processing", {"stage": "ai_analyzing", "filename": Path(filename).name})
-    ai_result = _llm_analyze_cv(conn, raw_text, sup_text, router=router) if use_llm else None
+        ai_result, ai_model_used, ai_error = _llm_analyze_cv(conn, raw_text, sup_text, router=router)
 
-    if ai_result and isinstance(ai_result.get("atomic_facts"), list) and len(ai_result["atomic_facts"]) >= 5:
+    if ai_result and isinstance(ai_result.get("atomic_facts"), list) and len(ai_result["atomic_facts"]) >= 3:
         final_facts_raw = _deduplicate_facts([
             {
                 "text": str(f.get("text") or ""),
@@ -413,7 +441,10 @@ def ingest_primary_cv(
         "secondaryTrackKeywords": list(ai_prof.get("secondaryTrackKeywords") or heuristic_prof.get("secondaryTrackKeywords") or []),
         "completedDegrees": list(ai_prof.get("completedDegrees") or []),
         "studentStatus": str(ai_prof.get("studentStatus") or ""),
+        "languages": list(ai_prof.get("languages") or []),
         "links": heuristic_prof.get("links") or {},
+        "lastAiModel": ai_model_used if used_ai else "",
+        "lastAiError": "" if used_ai else ai_error,
     }
 
     save_local_settings({"profile": merged_profile, "onboarding": {"completed": True}})
@@ -441,12 +472,38 @@ def ingest_primary_cv(
         "cv_filename": Path(filename).name,
         "cv_sha256": cv_sha,
         "used_ai_analysis": used_ai,
+        "ai_model_used": ai_model_used,
+        "ai_error": ai_error,
         "facts_version": facts_ver,
         "facts_count": len(saved_facts),
         "facts": saved_facts,
         "profile": merged_profile,
         "suggested_search_query": suggested_q,
     }
+
+
+def reanalyze_existing_cv(
+    conn: sqlite3.Connection,
+    *,
+    router: UniversalModelRouter | None = None,
+) -> dict[str, Any]:
+    """Re-run AI analysis over the currently uploaded Primary CV + ALL attached supplemental docs & links."""
+    row = conn.execute(
+        "SELECT title, filename FROM profile_documents WHERE doc_role = 'primary_cv' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if not row:
+        raise ValueError("No primary CV uploaded yet. Please upload a .pdf or .docx CV first.")
+    saved_path = UPLOADS_DIR / str(row["filename"])
+    if not saved_path.is_file():
+        raise ValueError("Primary CV file is missing on disk. Please re-upload your CV.")
+    raw_bytes = saved_path.read_bytes()
+    return ingest_primary_cv(
+        conn,
+        filename=str(row["title"] or row["filename"]),
+        raw_bytes=raw_bytes,
+        use_llm=True,
+        router=router,
+    )
 
 
 def _append_extra_facts(

@@ -1,15 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   FileText,
   Link as LinkIcon,
   Loader2,
+  Pencil,
   RotateCcw,
+  Save,
+  Sparkles,
   Trash2,
   Upload,
   ArrowRight,
   Plus,
+  X,
 } from 'lucide-react';
 import { api } from '../api';
 
@@ -31,19 +36,41 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
   const [linkUrl, setLinkUrl] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
 
+  // Editable Step 3 Profile state
+  const [profileForm, setProfileForm] = useState({
+    displayName: '',
+    headline: '',
+    senderCity: '',
+    targetRoles: '',
+    coreSkills: '',
+  });
+  const [editingFactId, setEditingFactId] = useState<string | null>(null);
+  const [editingFactText, setEditingFactText] = useState('');
+  const [newFactText, setNewFactText] = useState('');
+
   const primaryInputRef = useRef<HTMLInputElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Load current vault on mount so refreshing never traps the user
+  const syncVaultState = (v: any) => {
+    setVault(v);
+    const p = v?.profile || {};
+    setProfileForm({
+      displayName: p.displayName || p.full_name || '',
+      headline: p.headline || '',
+      senderCity: p.senderCity || p.city || '',
+      targetRoles: (p.targetRoles || p.target_roles || []).join(', '),
+      coreSkills: (p.primaryTrackKeywords || p.core_skills || []).join(', '),
+    });
+  };
+
   useEffect(() => {
     api
       .getVault()
-      .then((v) => setVault(v))
+      .then(syncVaultState)
       .catch(() => {});
   }, []);
 
-  // Live elapsed timer during CV parsing
   useEffect(() => {
     if (!busy) {
       setElapsedSec(0);
@@ -52,6 +79,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
     const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => clearInterval(id);
   }, [busy]);
+
+  const splitCsv = (s: string) =>
+    s
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
 
   const validateAndUploadCv = async (file: File) => {
     setError(null);
@@ -67,9 +100,13 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
     try {
       const res = await api.uploadPrimaryCv(file, useAi, ctrl.signal);
       setResult(res);
-      onNotify(`${res.facts_count} ${t.onboarding.extractedCount}`);
+      onNotify(
+        res.used_ai_analysis
+          ? `${res.facts_count} ${t.onboarding.extractedCount} (${res.ai_model_used})`
+          : `${res.facts_count} ${t.onboarding.extractedCount} (local fallback)`,
+      );
       const v = await api.getVault();
-      setVault(v);
+      syncVaultState(v);
       setStep(2);
     } catch (e: any) {
       if (e?.name === 'AbortError') {
@@ -83,6 +120,26 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
     }
   };
 
+  const handleReanalyzeWithAi = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.reanalyzeCv();
+      setResult(res);
+      const v = await api.getVault();
+      syncVaultState(v);
+      if (res.used_ai_analysis) {
+        onNotify(`✓ Re-analyzed with AI (${res.ai_model_used}) — ${res.facts_count} facts`);
+      } else {
+        setError(`AI analysis failed: ${res.ai_error || 'Check Settings & AI provider keys/models.'}`);
+      }
+    } catch (e: any) {
+      setError(e.message || 'AI re-analysis failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleResetWizard = async () => {
     setBusy(true);
     setError(null);
@@ -90,7 +147,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
       await api.resetVault();
       setResult(null);
       const v = await api.getVault();
-      setVault(v);
+      syncVaultState(v);
       setStep(1);
       onNotify(t.vault.vaultResetDone);
     } catch (e: any) {
@@ -116,7 +173,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
         onNotify(`${res.filename || res.title} (+${fCount} facts)`);
       }
       const v = await api.getVault();
-      setVault(v);
+      syncVaultState(v);
     } catch (e: any) {
       setError(e.message || 'Could not attach document');
     } finally {
@@ -138,7 +195,7 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
       setLinkUrl('');
       setLinkLabel('');
       const v = await api.getVault();
-      setVault(v);
+      syncVaultState(v);
     } catch (e: any) {
       setError(e.message || 'Could not attach link');
     } finally {
@@ -149,23 +206,71 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
   const handleDeleteDoc = async (docId: number) => {
     await api.deleteVaultDocument(docId);
     const v = await api.getVault();
-    setVault(v);
+    syncVaultState(v);
+  };
+
+  const handleSaveProfileEdits = async () => {
+    setBusy(true);
+    try {
+      await api.putSettings({
+        profile: {
+          displayName: profileForm.displayName.trim(),
+          headline: profileForm.headline.trim(),
+          senderCity: profileForm.senderCity.trim(),
+          targetRoles: splitCsv(profileForm.targetRoles),
+          primaryTrackKeywords: splitCsv(profileForm.coreSkills),
+        },
+      });
+      const v = await api.getVault();
+      syncVaultState(v);
+      onNotify(t.common.saved);
+    } catch (e: any) {
+      setError(e.message || 'Save failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFinishSetup = async () => {
+    await handleSaveProfileEdits();
+    onComplete();
   };
 
   const toggleFact = async (factId: string, confirmed: boolean) => {
     await api.updateFact(factId, { confirmed });
     const v = await api.getVault();
-    setVault(v);
+    syncVaultState(v);
+  };
+
+  const handleSaveEditedFact = async (factId: string) => {
+    if (!editingFactText.trim()) return;
+    await api.updateFact(factId, { text: editingFactText.trim() });
+    setEditingFactId(null);
+    setEditingFactText('');
+    const v = await api.getVault();
+    syncVaultState(v);
+    onNotify(t.common.saved);
+  };
+
+  const handleAddFact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFactText.trim()) return;
+    await api.createFact(newFactText.trim(), 'experience');
+    setNewFactText('');
+    const v = await api.getVault();
+    syncVaultState(v);
   };
 
   const deleteFact = async (factId: string) => {
     await api.deleteFact(factId);
     const v = await api.getVault();
-    setVault(v);
+    syncVaultState(v);
   };
 
   const hasExistingCv = Boolean(vault?.meta?.cv_filename || (vault?.facts?.length ?? 0) > 0);
   const loadedCvName = result?.cv_filename || result?.filename || vault?.meta?.cv_filename || '';
+  const aiModelUsed = result?.ai_model_used || vault?.profile?.lastAiModel || '';
+  const aiError = result?.ai_error || vault?.profile?.lastAiError || '';
 
   return (
     <div className="max-w-3xl mx-auto py-6">
@@ -393,7 +498,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
             </form>
           </div>
 
-          {/* Live Persisted List of Attached Extra Links & Documents (with Delete button) */}
           {(vault?.documents || []).filter((d: any) => d.doc_role !== 'primary_cv').length > 0 && (
             <div className="space-y-2">
               <div className="font-mono text-[11px] uppercase tracking-wider text-indigo-400 font-semibold">
@@ -454,78 +558,196 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
               <h2 className="font-display text-base font-semibold mb-1">{t.onboarding.reviewTitle}</h2>
               <p className="text-xs text-[var(--text-secondary)]">{t.onboarding.reviewSub}</p>
             </div>
-            <button
-              type="button"
-              onClick={handleResetWizard}
-              className="btn-ghost px-3 py-1.5 text-xs text-rose-400 inline-flex items-center gap-1.5"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{t.onboarding.wipeAndRestart}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleReanalyzeWithAi}
+                className="btn-zyren px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+              >
+                {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                <span>{busy ? `${t.common.working} (${elapsedSec}s)` : 'Re-Analyze CV + Links with AI'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleResetWizard}
+                className="btn-ghost px-3 py-1.5 text-xs text-rose-400 inline-flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{t.onboarding.wipeAndRestart}</span>
+              </button>
+            </div>
           </div>
 
-          {vault?.profile && (
-            <div className="card-elevated p-4 grid sm:grid-cols-2 gap-3 text-xs">
+          {/* Transparent AI Status Indicator — NEVER hide AI fallback */}
+          {aiModelUsed ? (
+            <div className="px-3.5 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-xs font-mono flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>AI Extracted via {aiModelUsed}</span>
+            </div>
+          ) : (
+            <div className="px-3.5 py-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-300 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
-                <span className="text-[var(--text-secondary)] block text-[11px]">{t.vault.fullName}</span>
-                <span className="font-semibold">{vault.profile.displayName || vault.profile.full_name || '—'}</span>
-              </div>
-              <div>
-                <span className="text-[var(--text-secondary)] block text-[11px]">{t.vault.headline}</span>
-                <span className="font-semibold">{vault.profile.headline || '—'}</span>
-              </div>
-              <div className="sm:col-span-2">
-                <span className="text-[var(--text-secondary)] block text-[11px]">{t.vault.targetRoles}</span>
-                <span>{(vault.profile.targetRoles || vault.profile.target_roles || []).join(', ') || '—'}</span>
-              </div>
-              <div className="sm:col-span-2">
-                <span className="text-[var(--text-secondary)] block text-[11px]">{t.vault.coreSkills}</span>
-                <div className="flex flex-wrap gap-1.5 mt-1">
-                  {(vault.profile.primaryTrackKeywords || vault.profile.core_skills || []).slice(0, 14).map((sk: string) => (
-                    <span
-                      key={sk}
-                      className="px-2 py-0.5 rounded-md border border-indigo-500/30 bg-indigo-500/12 text-indigo-300 font-mono text-[11px] font-medium"
-                    >
-                      {sk}
-                    </span>
-                  ))}
-                </div>
+                <strong>Basic local parser was used (AI did not run).</strong>{' '}
+                {aiError ? <span className="font-mono text-[11px] block mt-0.5 opacity-90">{aiError}</span> : null}
+                <span className="block text-[11px] opacity-85 mt-0.5">
+                  Click &quot;Re-Analyze CV + Links with AI&quot; above or edit every field directly below.
+                </span>
               </div>
             </div>
           )}
 
-          <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
-            {(vault?.facts || []).map((f: any) => (
-              <div
-                key={f.id}
-                className="flex items-start justify-between gap-2.5 p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 text-xs"
+          {/* Fully Editable Profile Form */}
+          <div className="card-elevated p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-indigo-400 font-semibold">
+                {t.vault.profileSection}
+              </span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSaveProfileEdits}
+                className="btn-ghost px-3 py-1 text-[11px] inline-flex items-center gap-1"
               >
-                <label className="flex items-start gap-2.5 flex-1 cursor-pointer min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={!!f.confirmed}
-                    onChange={(e) => toggleFact(f.id, e.target.checked)}
-                    className="mt-0.5 accent-indigo-500"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <span className="font-mono text-[10px] text-indigo-400 mr-2">[{f.id}]</span>
-                    <span className={f.confirmed ? '' : 'line-through opacity-50'}>{f.text}</span>
-                  </div>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => deleteFact(f.id)}
-                  className="p-1 text-[var(--text-secondary)] hover:text-rose-400 shrink-0"
-                  title={t.common.delete}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <Save className="w-3 h-3 text-indigo-400" />
+                <span>{t.common.save}</span>
+              </button>
+            </div>
+            <div className="grid sm:grid-cols-3 gap-3">
+              <div>
+                <label className="text-[var(--text-secondary)] block text-[11px] mb-1">{t.vault.fullName}</label>
+                <input
+                  value={profileForm.displayName}
+                  onChange={(e) => setProfileForm({ ...profileForm, displayName: e.target.value })}
+                  className="input-clean w-full px-3 py-1.5 text-xs"
+                />
               </div>
-            ))}
+              <div>
+                <label className="text-[var(--text-secondary)] block text-[11px] mb-1">{t.vault.headline}</label>
+                <input
+                  value={profileForm.headline}
+                  onChange={(e) => setProfileForm({ ...profileForm, headline: e.target.value })}
+                  className="input-clean w-full px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-[var(--text-secondary)] block text-[11px] mb-1">{t.vault.city}</label>
+                <input
+                  value={profileForm.senderCity}
+                  onChange={(e) => setProfileForm({ ...profileForm, senderCity: e.target.value })}
+                  className="input-clean w-full px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="text-[var(--text-secondary)] block text-[11px] mb-1">{t.vault.targetRoles}</label>
+                <input
+                  value={profileForm.targetRoles}
+                  onChange={(e) => setProfileForm({ ...profileForm, targetRoles: e.target.value })}
+                  placeholder="AI Engineer, Python Backend Developer, Student Research Assistant (HiWi)..."
+                  className="input-clean w-full px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="text-[var(--text-secondary)] block text-[11px] mb-1">{t.vault.coreSkills}</label>
+                <input
+                  value={profileForm.coreSkills}
+                  onChange={(e) => setProfileForm({ ...profileForm, coreSkills: e.target.value })}
+                  placeholder="Python, TypeScript, FastAPI, Docker, CUDA, PyTorch..."
+                  className="input-clean w-full px-3 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Add New Fact Inline */}
+          <form onSubmit={handleAddFact} className="flex gap-2">
+            <input
+              value={newFactText}
+              onChange={(e) => setNewFactText(e.target.value)}
+              placeholder={t.vault.addFactPlaceholder}
+              className="input-clean flex-1 px-3 py-2 text-xs"
+            />
+            <button type="submit" disabled={!newFactText.trim()} className="btn-ghost px-3.5 py-2 text-xs inline-flex items-center gap-1">
+              <Plus className="w-3.5 h-3.5 text-indigo-400" />
+              <span>{t.vault.addFact}</span>
+            </button>
+          </form>
+
+          {/* Editable Facts List */}
+          <div className="max-h-80 overflow-y-auto space-y-2 pr-1">
+            {(vault?.facts || []).map((f: any) => {
+              const isEditing = editingFactId === f.id;
+              return (
+                <div
+                  key={f.id}
+                  className="flex items-start justify-between gap-2.5 p-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 text-xs"
+                >
+                  {isEditing ? (
+                    <div className="flex items-center gap-2 flex-1">
+                      <span className="font-mono text-[10px] text-indigo-400 shrink-0">[{f.id}]</span>
+                      <input
+                        value={editingFactText}
+                        onChange={(e) => setEditingFactText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleSaveEditedFact(f.id);
+                          if (e.key === 'Escape') setEditingFactId(null);
+                        }}
+                        className="input-clean flex-1 px-2.5 py-1 text-xs"
+                        autoFocus
+                      />
+                      <button type="button" onClick={() => handleSaveEditedFact(f.id)} className="btn-zyren p-1">
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button type="button" onClick={() => setEditingFactId(null)} className="btn-ghost p-1">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <label className="flex items-start gap-2.5 flex-1 cursor-pointer min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={!!f.confirmed}
+                          onChange={(e) => toggleFact(f.id, e.target.checked)}
+                          className="mt-0.5 accent-indigo-500"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <span className="font-mono text-[10px] text-indigo-400 mr-2">[{f.id}]</span>
+                          <span className={f.confirmed ? '' : 'line-through opacity-50'}>{f.text}</span>
+                        </div>
+                      </label>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingFactId(f.id);
+                            setEditingFactText(f.text);
+                          }}
+                          className="p-1 text-[var(--text-secondary)] hover:text-indigo-400"
+                          title={t.vault.editFact}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteFact(f.id)}
+                          className="p-1 text-[var(--text-secondary)] hover:text-rose-400"
+                          title={t.common.delete}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <div className="flex justify-end">
-            <button type="button" onClick={onComplete} className="btn-zyren px-6 py-2.5 text-xs">
+            <button type="button" disabled={busy} onClick={handleFinishSetup} className="btn-zyren px-6 py-2.5 text-xs">
               {t.onboarding.finishSetup}
             </button>
           </div>

@@ -277,6 +277,7 @@ export const api = {
   },
   attachProfileLink: (url: string, label = '') =>
     request<any>('/api/onboarding/link', { method: 'POST', body: JSON.stringify({ url, label }) }),
+  reanalyzeCv: () => request<any>('/api/onboarding/reanalyze', { method: 'POST' }),
 
   getVault: () => request<any>('/api/vault'),
   createFact: (text: string, category = 'general') =>

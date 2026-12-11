@@ -31,6 +31,7 @@ from backend.services.cv_onboarding import (
     add_profile_link,
     add_supplemental_document,
     ingest_primary_cv,
+    reanalyze_existing_cv,
 )
 from backend.services.pipeline import (
     execute_harvest,
@@ -102,6 +103,22 @@ async def attach_link(body: LinkBody) -> dict[str, Any]:
         conn, _ = _get_conn()
         try:
             return add_profile_link(conn, url=body.url, label=body.label)
+        finally:
+            conn.close()
+
+    try:
+        return await run_in_threadpool(_work)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/onboarding/reanalyze")
+async def reanalyze_cv_endpoint() -> dict[str, Any]:
+    """Re-synthesize Primary CV + all attached docs/links using configured onboarding AI model."""
+    def _work() -> dict[str, Any]:
+        conn, _ = _get_conn()
+        try:
+            return reanalyze_existing_cv(conn)
         finally:
             conn.close()
 

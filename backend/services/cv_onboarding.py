@@ -449,6 +449,53 @@ def ingest_primary_cv(
     }
 
 
+def _append_extra_facts(
+    conn: sqlite3.Connection,
+    candidates: list[dict[str, str]],
+) -> int:
+    """Append deduplicated facts from supplemental documents or profile links without wiping existing vault facts."""
+    if not candidates:
+        return 0
+    existing_hashes = {
+        str(r["content_hash"])
+        for r in conn.execute("SELECT content_hash FROM facts").fetchall()
+    }
+    rows = conn.execute("SELECT id FROM facts").fetchall()
+    nums = [
+        int(str(r["id"]).split("-")[1])
+        for r in rows
+        if "-" in str(r["id"]) and str(r["id"]).split("-")[1].isdigit()
+    ]
+    next_num = (max(nums) if nums else 0) + 1
+    now_iso = utc_now_iso()
+    to_insert: list[tuple[str, str, int, str, str, str, str, str]] = []
+    for item in _deduplicate_facts(candidates)[:12]:
+        txt = normalize_text(item.get("text") or "")
+        if len(txt) < 8:
+            continue
+        h = normalized_hash(txt)
+        if h in existing_hashes:
+            continue
+        existing_hashes.add(h)
+        fid = f"FACT-{next_num}"
+        next_num += 1
+        cat = str(item.get("category") or "projects")
+        src = str(item.get("source") or "supplemental")
+        to_insert.append((fid, txt, 1, src, cat, f"{cat}-{next_num}", h, now_iso))
+
+    if to_insert:
+        with conn:
+            conn.executemany(
+                """
+                INSERT INTO facts (id, text, confirmed, source, category, role_id, content_hash, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                to_insert,
+            )
+            conn.execute("UPDATE facts_meta SET facts_version = facts_version + 1, embed_vec = NULL WHERE id = 1")
+    return len(to_insert)
+
+
 def add_supplemental_document(
     conn: sqlite3.Connection,
     *,
@@ -460,15 +507,20 @@ def add_supplemental_document(
     if ext not in ALLOWED_SUPPLEMENTAL_EXTS:
         raise ValueError(f"Unsupported supplemental document type {ext!r}; allowed: {sorted(ALLOWED_SUPPLEMENTAL_EXTS)}")
     sha = hashlib.sha256(raw_bytes).hexdigest()
+    parsed_facts: list[dict[str, str]] = []
     if ext == ".docx":
-        text, _ = extract_text_from_docx(raw_bytes)
+        text, parsed_facts = extract_text_from_docx(raw_bytes)
         mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     elif ext == ".pdf":
-        text, _ = extract_text_from_pdf(raw_bytes)
+        text, parsed_facts = extract_text_from_pdf(raw_bytes)
         mime = "application/pdf"
     else:
         text = normalize_text(raw_bytes.decode("utf-8", errors="replace"))
         mime = "text/plain"
+        for line in text.splitlines():
+            clean = scrub_contact_pii(normalize_text(line))
+            if len(clean) >= 12 and "[REDACTED_" not in clean:
+                parsed_facts.append({"text": clean, "category": "certifications", "source": f"doc:{Path(filename).name}"})
 
     now_iso = utc_now_iso()
     with conn:
@@ -480,7 +532,16 @@ def add_supplemental_document(
             (Path(filename).name, Path(filename).name, mime, sha, text[:4000], now_iso),
         )
         doc_id = int(cur.lastrowid)
-    return {"id": doc_id, "title": Path(filename).name, "chars_extracted": len(text)}
+
+    facts_added = _append_extra_facts(conn, parsed_facts[:8])
+    return {
+        "ok": True,
+        "id": doc_id,
+        "filename": Path(filename).name,
+        "title": Path(filename).name,
+        "chars_extracted": len(text),
+        "facts_added": facts_added,
+    }
 
 
 def add_profile_link(
@@ -489,47 +550,87 @@ def add_profile_link(
     url: str,
     label: str = "",
 ) -> dict[str, Any]:
-    """Attach public profile link (GitHub / LinkedIn / Portfolio); enriches public GitHub profile automatically."""
-    clean_url = normalize_text(url)
-    if not clean_url.startswith(("http://", "https://")):
-        clean_url = f"https://{clean_url}"
-    excerpt = ""
-    title = label.strip() or clean_url
+    """Attach one or more public profile links (GitHub / LinkedIn / Portfolio); enriches public GitHub profile automatically."""
+    raw_lines = [normalize_text(x) for x in re.split(r"[\r\n,]+", url or "") if normalize_text(x)]
+    if not raw_lines:
+        raise ValueError("Please enter a valid URL.")
 
-    gh_m = _GITHUB_URL_RE.search(clean_url)
-    if gh_m:
-        username = gh_m.group(1)
-        title = label.strip() or f"GitHub ({username})"
-        try:
-            with httpx.Client(timeout=8.0, headers={"User-Agent": "ZYREN-AI-JobPilot/2.0"}) as client:
-                u_resp = client.get(f"https://api.github.com/users/{username}")
-                r_resp = client.get(f"https://api.github.com/users/{username}/repos?sort=updated&per_page=6")
-                parts: list[str] = []
-                if u_resp.status_code == 200:
-                    u = u_resp.json()
-                    if u.get("bio"):
-                        parts.append(f"GitHub bio: {u['bio']}")
-                if r_resp.status_code == 200 and isinstance(r_resp.json(), list):
-                    repos = [
-                        f"{r.get('name')} ({r.get('language') or 'code'}): {r.get('description') or ''}"
-                        for r in r_resp.json()[:6]
-                    ]
-                    if repos:
-                        parts.append("Public repositories: " + "; ".join(repos))
-                excerpt = normalize_text(" | ".join(parts))[:2000]
-        except Exception:
-            excerpt = f"GitHub profile link: {clean_url}"
-    else:
-        excerpt = f"Profile link: {clean_url}"
+    added_items: list[dict[str, Any]] = []
+    total_facts_added = 0
 
-    now_iso = utc_now_iso()
-    with conn:
-        cur = conn.execute(
-            """
-            INSERT INTO profile_documents (doc_role, title, filename, mime_type, url, sha256, text_excerpt, created_at)
-            VALUES ('link', ?, '', 'text/url', ?, ?, ?, ?)
-            """,
-            (title, clean_url, normalized_hash(clean_url), excerpt, now_iso),
-        )
-        doc_id = int(cur.lastrowid)
-    return {"id": doc_id, "title": title, "url": clean_url, "excerpt": excerpt}
+    for idx, item_url in enumerate(raw_lines):
+        clean_url = item_url
+        if not clean_url.startswith(("http://", "https://")):
+            clean_url = f"https://{clean_url}"
+        excerpt = ""
+        item_label = label.strip() if len(raw_lines) == 1 else ""
+        title = item_label or clean_url
+        extra_fact_candidates: list[dict[str, str]] = []
+
+        gh_m = _GITHUB_URL_RE.search(clean_url)
+        li_m = _LINKEDIN_URL_RE.search(clean_url)
+        if gh_m:
+            username = gh_m.group(1)
+            title = item_label or f"GitHub ({username})"
+            try:
+                with httpx.Client(timeout=6.0, headers={"User-Agent": "ZYREN-AI-JobPilot/2.0"}) as client:
+                    u_resp = client.get(f"https://api.github.com/users/{username}")
+                    r_resp = client.get(f"https://api.github.com/users/{username}/repos?sort=updated&per_page=6")
+                    parts: list[str] = []
+                    if u_resp.status_code == 200:
+                        u = u_resp.json()
+                        if u.get("bio"):
+                            parts.append(f"GitHub bio: {u['bio']}")
+                            extra_fact_candidates.append(
+                                {"text": f"GitHub profile bio: {normalize_text(str(u['bio']))}", "category": "projects", "source": "link:github"}
+                            )
+                    if r_resp.status_code == 200 and isinstance(r_resp.json(), list):
+                        repos = []
+                        for r in r_resp.json()[:6]:
+                            rname = str(r.get("name") or "")
+                            rlang = str(r.get("language") or "code")
+                            rdesc = normalize_text(str(r.get("description") or ""))
+                            repos.append(f"{rname} ({rlang}): {rdesc}")
+                            if rname and rdesc:
+                                extra_fact_candidates.append(
+                                    {"text": f"Public GitHub project {rname} ({rlang}): {rdesc}", "category": "projects", "source": "link:github"}
+                                )
+                        if repos:
+                            parts.append("Public repositories: " + "; ".join(repos))
+                    excerpt = normalize_text(" | ".join(parts))[:2000]
+            except Exception:
+                excerpt = f"GitHub profile link: {clean_url}"
+        elif li_m:
+            title = item_label or f"LinkedIn ({li_m.group(1)})"
+            excerpt = f"LinkedIn profile link: {clean_url}"
+        else:
+            host = re.sub(r"^https?://(?:www\.)?", "", clean_url).split("/")[0]
+            title = item_label or host or clean_url
+            excerpt = f"Portfolio / website link: {clean_url}"
+
+        now_iso = utc_now_iso()
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO profile_documents (doc_role, title, filename, mime_type, url, sha256, text_excerpt, created_at)
+                VALUES ('link', ?, '', 'text/url', ?, ?, ?, ?)
+                """,
+                (title, clean_url, normalized_hash(clean_url), excerpt, now_iso),
+            )
+            doc_id = int(cur.lastrowid)
+
+        added_f = _append_extra_facts(conn, extra_fact_candidates)
+        total_facts_added += added_f
+        added_items.append({"id": doc_id, "title": title, "url": clean_url, "excerpt": excerpt, "facts_added": added_f})
+
+    first = added_items[0]
+    return {
+        "ok": True,
+        "id": first["id"],
+        "title": first["title"],
+        "url": first["url"],
+        "excerpt": first["excerpt"],
+        "facts_added": total_facts_added,
+        "added_count": len(added_items),
+        "items": added_items,
+    }

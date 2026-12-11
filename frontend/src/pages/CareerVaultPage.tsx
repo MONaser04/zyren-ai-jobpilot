@@ -151,12 +151,15 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
     }
   };
 
-  const handleAddLink = async () => {
+  const handleAddLink = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!linkUrl.trim()) return;
     setBusy(true);
     try {
       const res = await api.attachProfileLink(linkUrl.trim(), linkLabel.trim());
-      onNotify(`${res.url} (+${res.facts_added} facts)`);
+      const cnt = res.added_count ?? 1;
+      const fCount = res.facts_added ?? 0;
+      onNotify(cnt > 1 ? `Added ${cnt} links (+${fCount} facts)` : `${res.title || res.url} (+${fCount} facts)`);
       setLinkUrl('');
       setLinkLabel('');
       await load();
@@ -331,13 +334,13 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
       {/* Links & Documents with Delete Button */}
       <div className="card p-5 space-y-3">
         <h2 className="font-display text-sm font-bold">{t.vault.documentsSection}</h2>
-        <div className="flex flex-wrap gap-2">
+        <form onSubmit={handleAddLink} className="flex flex-wrap gap-2">
           <input
-            type="url"
+            type="text"
             value={linkUrl}
             onChange={(e) => setLinkUrl(e.target.value)}
-            placeholder={t.vault.linkPlaceholder}
-            className="input-clean flex-1 min-w-[220px] px-3 py-2 text-xs"
+            placeholder="https://github.com/user, https://linkedin.com/in/user, https://zyrenframe.com"
+            className="input-clean flex-1 min-w-[240px] px-3 py-2 text-xs"
           />
           <input
             type="text"
@@ -347,15 +350,14 @@ export const CareerVaultPage: React.FC<CareerVaultPageProps> = ({ t, onNotify })
             className="input-clean w-44 px-3 py-2 text-xs"
           />
           <button
-            type="button"
+            type="submit"
             disabled={busy || !linkUrl.trim()}
-            onClick={handleAddLink}
             className="btn-zyren px-4 py-2 text-xs inline-flex items-center gap-1.5"
           >
             <LinkIcon className="w-3.5 h-3.5" />
             <span>{t.common.add}</span>
           </button>
-        </div>
+        </form>
 
         {(vault?.documents || []).length === 0 ? (
           <p className="text-xs text-[var(--text-secondary)] py-2">{t.vault.noDocuments}</p>

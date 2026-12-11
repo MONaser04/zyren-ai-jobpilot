@@ -156,10 +156,10 @@ providers:
 routing:
   onboarding:
     enabled: true
-    primary: { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" }
+    primary: { provider: "google_gemini", model: "gemini-2.5-flash" }
     fallbacks:
+      - { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" }
       - { provider: "nvidia_nim", model: "mistralai/mistral-large-4-1t-a52b" }
-      - { provider: "google_gemini", model: "gemini-2.5-flash" }
   decision_gate:
     enabled: false
     primary: { provider: "google_gemini", model: "gemini-decision-1" }

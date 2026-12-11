@@ -97,12 +97,18 @@ class LinkBody(BaseModel):
 
 
 @router.post("/onboarding/link")
-def attach_link(body: LinkBody) -> dict[str, Any]:
-    conn, _ = _get_conn()
+async def attach_link(body: LinkBody) -> dict[str, Any]:
+    def _work() -> dict[str, Any]:
+        conn, _ = _get_conn()
+        try:
+            return add_profile_link(conn, url=body.url, label=body.label)
+        finally:
+            conn.close()
+
     try:
-        return add_profile_link(conn, url=body.url, label=body.label)
-    finally:
-        conn.close()
+        return await run_in_threadpool(_work)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/vault")

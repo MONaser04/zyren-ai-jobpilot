@@ -30,7 +30,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
 
   const [linkUrl, setLinkUrl] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
-  const [extraStatus, setExtraStatus] = useState<string[]>([]);
 
   const primaryInputRef = useRef<HTMLInputElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
@@ -90,7 +89,6 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
     try {
       await api.resetVault();
       setResult(null);
-      setExtraStatus([]);
       const v = await api.getVault();
       setVault(v);
       setStep(1);
@@ -108,12 +106,15 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
     if (f) validateAndUploadCv(f);
   };
 
-  const handleExtraFile = async (file: File) => {
+  const handleExtraFiles = async (files: FileList) => {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.uploadSupplementalDoc(file);
-      setExtraStatus((prev) => [...prev, `${res.filename} (+${res.facts_added} facts)`]);
+      for (const file of Array.from(files)) {
+        const res = await api.uploadSupplementalDoc(file);
+        const fCount = res.facts_added ?? 0;
+        onNotify(`${res.filename || res.title} (+${fCount} facts)`);
+      }
       const v = await api.getVault();
       setVault(v);
     } catch (e: any) {
@@ -124,13 +125,16 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
     }
   };
 
-  const handleAttachLink = async () => {
+  const handleAttachLink = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!linkUrl.trim()) return;
     setBusy(true);
     setError(null);
     try {
       const res = await api.attachProfileLink(linkUrl.trim(), linkLabel.trim());
-      setExtraStatus((prev) => [...prev, `${res.url} (+${res.facts_added} facts)`]);
+      const addedCount = res.added_count ?? 1;
+      const fCount = res.facts_added ?? 0;
+      onNotify(addedCount > 1 ? `Added ${addedCount} links (+${fCount} facts)` : `${res.title || res.url} (+${fCount} facts)`);
       setLinkUrl('');
       setLinkLabel('');
       const v = await api.getVault();
@@ -140,6 +144,12 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleDeleteDoc = async (docId: number) => {
+    await api.deleteVaultDocument(docId);
+    const v = await api.getVault();
+    setVault(v);
   };
 
   const toggleFact = async (factId: string, confirmed: boolean) => {
@@ -322,11 +332,11 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
               <input
                 ref={extraInputRef}
                 type="file"
+                multiple
                 accept=".pdf,.docx,.txt,.md"
                 className="hidden"
                 onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleExtraFile(f);
+                  if (e.target.files?.length) handleExtraFiles(e.target.files);
                 }}
               />
               <button
@@ -337,19 +347,31 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
               >
                 {busy ? t.common.working : t.vault.addDoc}
               </button>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Supports multiple `.pdf`, `.docx`, `.txt`, `.md` files (certificates, transcripts, portfolios).
+              </p>
             </div>
 
-            <div className="card-elevated p-4 space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-semibold">
-                <LinkIcon className="w-4 h-4 text-violet-400" />
-                <span>{t.vault.addLink}</span>
+            <form onSubmit={handleAttachLink} className="card-elevated p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                <div className="flex items-center gap-2">
+                  <LinkIcon className="w-4 h-4 text-violet-400" />
+                  <span>{t.vault.addLink}</span>
+                </div>
+                <span className="font-mono text-[10px] text-[var(--text-secondary)]">Add 1 or many</span>
               </div>
-              <input
-                type="url"
+              <textarea
+                rows={2}
                 value={linkUrl}
                 onChange={(e) => setLinkUrl(e.target.value)}
-                placeholder={t.vault.linkPlaceholder}
-                className="input-clean w-full px-3 py-1.5 text-xs"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !linkUrl.includes('\n')) {
+                    e.preventDefault();
+                    handleAttachLink();
+                  }
+                }}
+                placeholder={"https://github.com/username\nhttps://linkedin.com/in/username\nhttps://zyrenframe.com"}
+                className="input-clean w-full px-3 py-1.5 text-xs resize-none"
               />
               <div className="flex gap-2">
                 <input
@@ -360,24 +382,56 @@ export const OnboardingWizard: React.FC<OnboardingWizardProps> = ({ t, onComplet
                   className="input-clean flex-1 px-3 py-1.5 text-xs"
                 />
                 <button
-                  type="button"
+                  type="submit"
                   disabled={busy || !linkUrl.trim()}
-                  onClick={handleAttachLink}
-                  className="btn-zyren px-3 py-1.5 text-xs inline-flex items-center gap-1"
+                  className="btn-zyren px-3.5 py-1.5 text-xs inline-flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{t.common.add}</span>
                 </button>
               </div>
-            </div>
+            </form>
           </div>
 
-          {extraStatus.length > 0 && (
-            <ul className="space-y-1 text-xs font-mono text-emerald-400">
-              {extraStatus.map((s, idx) => (
-                <li key={idx}>✓ {s}</li>
-              ))}
-            </ul>
+          {/* Live Persisted List of Attached Extra Links & Documents (with Delete button) */}
+          {(vault?.documents || []).filter((d: any) => d.doc_role !== 'primary_cv').length > 0 && (
+            <div className="space-y-2">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-indigo-400 font-semibold">
+                Attached Extras ({(vault?.documents || []).filter((d: any) => d.doc_role !== 'primary_cv').length})
+              </div>
+              <div className="grid sm:grid-cols-2 gap-2">
+                {(vault?.documents || [])
+                  .filter((d: any) => d.doc_role !== 'primary_cv')
+                  .map((d: any) => (
+                    <div
+                      key={d.id}
+                      className="card-elevated px-3 py-2 text-xs flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate text-emerald-400">✓ {d.title || d.filename}</div>
+                        {d.url && (
+                          <a
+                            href={d.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] text-[var(--text-secondary)] hover:text-indigo-300 truncate block"
+                          >
+                            {d.url}
+                          </a>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDoc(d.id)}
+                        className="p-1 text-[var(--text-secondary)] hover:text-rose-400 shrink-0"
+                        title={t.common.delete}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            </div>
           )}
 
           <div className="flex justify-end pt-2">

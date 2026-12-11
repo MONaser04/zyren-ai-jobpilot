@@ -6,7 +6,7 @@
 
 ### Sovereign, Local-First AI Career Copilot · Part of the [ŽYREN FRAME](https://zyrenframe.com) Engineering Ecosystem
 
-[![ŽYREN FRAME](https://img.shields.io/badge/ŽYREN_FRAME-Unified_Brand-6366F1?style=for-the-badge)](https://zyrenframe.com/brand/)
+[![ŽYREN FRAME](https://img.shields.io/badge/%C5%BDYREN_FRAME-Unified_Brand-6366F1?style=for-the-badge)](https://zyrenframe.com/brand/)
 [![Version](https://img.shields.io/badge/version-2.0.0-8B5CF6?style=for-the-badge)](UPGRADE_PLAN_V2.md)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](requirements.txt)
 [![React 19 + TS](https://img.shields.io/badge/React_19-TypeScript_5-61DAFB?style=for-the-badge&logo=react&logoColor=black)](frontend/package.json)
@@ -196,4 +196,4 @@ docker compose run --rm app /opt/runners/task-runner-python/.venv/bin/python -m 
 
 - Full forensic v1→v2 engineering plan: [`UPGRADE_PLAN_V2.md`](UPGRADE_PLAN_V2.md)
 - Architecture overview: [`PLAN.md`](PLAN.md)
-- Built with ❤️ by [Mohamed Abdelnaser](https://github.com/MONaser04).
+- Part of **[ŽYREN FRAME](https://zyrenframe.com)** — built by [Mohamed Abouzaid (@MONaser04)](https://github.com/MONaser04).

@@ -62,8 +62,8 @@ class CompletionResult:
 
 
 def extract_json_object(raw_text: str) -> dict[str, Any] | None:
-    """Robustly extract a JSON object from raw LLM output (handles markdown fences & prose wrappers)."""
-    text = (raw_text or "").strip()
+    """Robustly extract a JSON object from raw LLM output (strips <think> reasoning tags & markdown fences)."""
+    text = re.sub(r"<think>.*?</think>", "", raw_text or "", flags=re.DOTALL | re.IGNORECASE).strip()
     if not text:
         return None
     try:
@@ -139,7 +139,7 @@ class UniversalModelRouter:
             base_url=base_url,
             api_key_env=api_key_env,
             rpm_limit=rpm_limit,
-            max_tokens=int(m_meta.get("max_tokens") or 4096),
+            max_tokens=int(m_meta.get("max_tokens") or 12288),
             structured_output=bool(m_meta.get("structured_output", protocol in ("openai_compatible", "google_gemini"))),
             json_schema_strict=bool(m_meta.get("json_schema_strict", False)),
             extra={**p, **m_meta},

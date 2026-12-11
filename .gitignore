@@ -1,22 +1,32 @@
-# Secrets & environment
+# Secrets & local environment
 .env
 .env.*
 !.env.example
 
-# Personal CV, extracted facts, and SQLite ledger/backups
-data/cv_source.docx
+# Personal CV, Career Vault facts, local profile overrides, and SQLite databases
+data/cv_source.*
+data/uploads/*
+!data/uploads/.gitkeep
 data/facts.json
 data/*.docx
+data/*.pdf
 data/*.json
 !data/facts.example.json
 data/*.sqlite
 data/*.sqlite*
 data/backup/*
 !data/backup/.gitkeep
+config/profile.local.json
+config/providers.local.yaml
 
 # Generated application bundles & outputs
 out/*
 !out/.gitkeep
+
+# Frontend build caches & node_modules (keep compiled backend/static/ tracked for zero-Node Docker builds)
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
 
 # Python & test caches
 __pycache__/
@@ -26,6 +36,8 @@ __pycache__/
 .coverage
 htmlcov/
 *.egg-info/
+.venv/
+venv/
 
 # OS & temporary files
 .DS_Store

@@ -1,0 +1,11 @@
+.git
+.env
+out/
+data/backup/
+data/uploads/
+data/cv_source.docx
+data/facts.json
+frontend/node_modules/
+**/__pycache__/
+*.pyc
+.pytest_cache/

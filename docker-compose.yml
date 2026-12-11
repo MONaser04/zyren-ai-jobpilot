@@ -3,7 +3,7 @@ services:
     image: docker.n8n.io/n8nio/n8n:2.45.0
     container_name: job-agent-n8n
     restart: unless-stopped
-    mem_limit: 2g
+    mem_limit: 1200m
     dns:
       - 1.1.1.1
       - 8.8.8.8
@@ -11,7 +11,7 @@ services:
       - timeout:2
       - attempts:3
     ports:
-      - "127.0.0.1:5678:5678"
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
     environment:
       - N8N_HOST=localhost
       - N8N_PORT=5678
@@ -51,7 +51,7 @@ services:
       dockerfile: Dockerfile.runners
     container_name: job-agent-runners
     restart: unless-stopped
-    mem_limit: 2g
+    mem_limit: 1200m
     dns:
       - 1.1.1.1
       - 8.8.8.8
@@ -69,6 +69,7 @@ services:
       - N8N_DIAGNOSTICS_ENABLED=false
       - TMPDIR=/tmp
       - PYTHONDONTWRITEBYTECODE=1
+      - JOBPILOT_DB_PATH=/data/sqlite/jobs.sqlite
     volumes:
       - ./:/workspace
       - jobpilot_sqlite:/data/sqlite
@@ -81,6 +82,34 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    container_name: job-agent-app
+    restart: unless-stopped
+    mem_limit: 512m
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    environment:
+      - TZ=${TZ:-Europe/Berlin}
+      - JOBPILOT_DB_PATH=/data/sqlite/jobs.sqlite
+      - N8N_INTERNAL_URL=http://n8n:5678
+      - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET:-}
+      - PYTHONDONTWRITEBYTECODE=1
+    volumes:
+      - ./:/workspace
+      - jobpilot_sqlite:/data/sqlite
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/runners/task-runner-python/.venv/bin/python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3)\" || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
 volumes:
   n8n_data:

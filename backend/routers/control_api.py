@@ -1,0 +1,456 @@
+"""Onboarding (Strict CV PDF/DOCX), Career Vault, Scope Presets, BYO Providers, Pipeline & Live SSE API."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from backend.core.config import (
+    get_secret,
+    load_providers_config,
+    load_settings,
+    save_local_providers_config,
+    save_local_settings,
+    set_secret,
+)
+from backend.core.database import connect, init_schema, utc_now_iso
+from backend.core.events import event_bus
+from backend.core.providers import UniversalModelRouter
+from backend.core.textnorm import normalize_text, normalized_hash
+from backend.services.cv_onboarding import (
+    add_profile_link,
+    add_supplemental_document,
+    ingest_primary_cv,
+)
+from backend.services.pipeline import (
+    execute_harvest,
+    execute_maintenance,
+    execute_scoped_auto,
+    execute_scoped_evaluation,
+    trigger_n8n_webhook,
+)
+
+router = APIRouter(prefix="/api", tags=["control"])
+
+
+def _get_conn():
+    settings = load_settings()
+    conn = connect()
+    init_schema(conn, settings=settings)
+    return conn, settings
+
+
+# ---------------------------------------------------------------------------
+# Onboarding Wizard & Career Vault
+# ---------------------------------------------------------------------------
+
+@router.post("/onboarding/cv")
+async def upload_primary_cv(file: UploadFile = File(...), use_llm: bool = True) -> dict[str, Any]:
+    """Mandatory Primary CV upload endpoint — strictly accepts .pdf or .docx ONLY."""
+    raw = await file.read()
+    conn, _ = _get_conn()
+    try:
+        result = ingest_primary_cv(conn, filename=file.filename or "", raw_bytes=raw, use_llm=use_llm)
+        return result
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        conn.close()
+
+
+@router.post("/onboarding/document")
+async def upload_supplemental_doc(file: UploadFile = File(...)) -> dict[str, Any]:
+    raw = await file.read()
+    conn, _ = _get_conn()
+    try:
+        return add_supplemental_document(conn, filename=file.filename or "", raw_bytes=raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        conn.close()
+
+
+class LinkBody(BaseModel):
+    url: str
+    label: str = ""
+
+
+@router.post("/onboarding/link")
+def attach_link(body: LinkBody) -> dict[str, Any]:
+    conn, _ = _get_conn()
+    try:
+        return add_profile_link(conn, url=body.url, label=body.label)
+    finally:
+        conn.close()
+
+
+@router.get("/vault")
+def get_career_vault() -> dict[str, Any]:
+    conn, settings = _get_conn()
+    try:
+        meta = conn.execute("SELECT * FROM facts_meta WHERE id = 1").fetchone()
+        facts = [
+            {**dict(r), "confirmed": bool(r["confirmed"])}
+            for r in conn.execute("SELECT id, text, confirmed, source, category, role_id, updated_at FROM facts ORDER BY rowid ASC").fetchall()
+        ]
+        docs = [
+            dict(r)
+            for r in conn.execute("SELECT id, doc_role, title, filename, mime_type, url, created_at FROM profile_documents ORDER BY id DESC").fetchall()
+        ]
+        return {
+            "meta": {
+                "facts_version": int(meta["facts_version"]) if meta else 0,
+                "cv_filename": str(meta["cv_filename"]) if meta else "",
+                "updated_at": str(meta["updated_at"]) if meta else "",
+            },
+            "profile": settings.get("profile") or {},
+            "documents": docs,
+            "facts": facts,
+        }
+    finally:
+        conn.close()
+
+
+class FactPatchBody(BaseModel):
+    text: str | None = None
+    confirmed: bool | None = None
+    category: str | None = None
+
+
+@router.put("/vault/facts/{fact_id}")
+def update_fact(fact_id: str, body: FactPatchBody) -> dict[str, Any]:
+    conn, _ = _get_conn()
+    try:
+        row = conn.execute("SELECT * FROM facts WHERE id = ?", (fact_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Fact not found")
+        new_text = normalize_text(body.text) if body.text is not None else str(row["text"])
+        new_conf = (1 if body.confirmed else 0) if body.confirmed is not None else int(row["confirmed"])
+        new_cat = body.category if body.category is not None else str(row["category"])
+        with conn:
+            conn.execute(
+                "UPDATE facts SET text = ?, confirmed = ?, category = ?, content_hash = ?, updated_at = ? WHERE id = ?",
+                (new_text, new_conf, new_cat, normalized_hash(new_text), utc_now_iso(), fact_id),
+            )
+            conn.execute("UPDATE facts_meta SET facts_version = facts_version + 1, embed_vec = NULL WHERE id = 1")
+        return {"ok": True, "id": fact_id}
+    finally:
+        conn.close()
+
+
+class FactCreateBody(BaseModel):
+    text: str
+    category: str = "general"
+
+
+@router.post("/vault/facts")
+def create_fact(body: FactCreateBody) -> dict[str, Any]:
+    conn, _ = _get_conn()
+    try:
+        clean = normalize_text(body.text)
+        if len(clean) < 4:
+            raise HTTPException(status_code=400, detail="Fact text is too short")
+        rows = conn.execute("SELECT id FROM facts").fetchall()
+        nums = [int(str(r["id"]).split("-")[1]) for r in rows if "-" in str(r["id"]) and str(r["id"]).split("-")[1].isdigit()]
+        next_id = f"FACT-{(max(nums) if nums else 0) + 1}"
+        with conn:
+            conn.execute(
+                "INSERT INTO facts (id, text, confirmed, source, category, role_id, content_hash, updated_at) VALUES (?, ?, 1, 'manual', ?, ?, ?, ?)",
+                (next_id, clean, body.category, f"manual-{next_id}", normalized_hash(clean), utc_now_iso()),
+            )
+            conn.execute("UPDATE facts_meta SET facts_version = facts_version + 1, embed_vec = NULL WHERE id = 1")
+        return {"ok": True, "id": next_id, "text": clean, "category": body.category, "confirmed": True}
+    finally:
+        conn.close()
+
+
+@router.delete("/vault/facts/{fact_id}")
+def delete_fact(fact_id: str) -> dict[str, Any]:
+    conn, _ = _get_conn()
+    try:
+        with conn:
+            conn.execute("DELETE FROM facts WHERE id = ?", (fact_id,))
+            conn.execute("UPDATE facts_meta SET facts_version = facts_version + 1, embed_vec = NULL WHERE id = 1")
+        return {"ok": True, "id": fact_id}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Configurable Scope Presets & Scoped Auto
+# ---------------------------------------------------------------------------
+
+@router.get("/presets")
+def list_presets() -> dict[str, Any]:
+    conn, _ = _get_conn()
+    try:
+        rows = conn.execute("SELECT * FROM scope_presets ORDER BY is_auto_default DESC, id ASC").fetchall()
+        items = []
+        for r in rows:
+            d = dict(r)
+            d["scope"] = json.loads(d.pop("scope_json") or "{}")
+            d["auto_draft_tiers"] = json.loads(d.pop("auto_draft_tiers_json") or '["A"]')
+            d["is_auto_default"] = bool(d["is_auto_default"])
+            d["auto_draft"] = bool(d["auto_draft"])
+            items.append(d)
+        return {"items": items}
+    finally:
+        conn.close()
+
+
+class PresetBody(BaseModel):
+    name: str
+    description: str = ""
+    is_auto_default: bool = False
+    scope: dict[str, Any] = Field(default_factory=dict)
+    auto_draft: bool = False
+    auto_draft_tiers: list[str] = Field(default_factory=lambda: ["A"])
+    daily_ai_cap: int = 25
+    daily_draft_cap: int = 5
+
+
+@router.post("/presets")
+def create_preset(body: PresetBody) -> dict[str, Any]:
+    conn, _ = _get_conn()
+    try:
+        now_iso = utc_now_iso()
+        with conn:
+            if body.is_auto_default:
+                conn.execute("UPDATE scope_presets SET is_auto_default = 0")
+            cur = conn.execute(
+                """
+                INSERT INTO scope_presets (
+                    name, description, is_auto_default, scope_json, auto_draft,
+                    auto_draft_tiers_json, daily_ai_cap, daily_draft_cap, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    body.name.strip(),
+                    body.description,
+                    1 if body.is_auto_default else 0,
+                    json.dumps(body.scope, ensure_ascii=False),
+                    1 if body.auto_draft else 0,
+                    json.dumps(body.auto_draft_tiers),
+                    max(1, body.daily_ai_cap),
+                    max(0, body.daily_draft_cap),
+                    now_iso,
+                ),
+            )
+            pid = int(cur.lastrowid)
+        return {"ok": True, "id": pid}
+    finally:
+        conn.close()
+
+
+@router.put("/presets/{preset_id}")
+def update_preset(preset_id: int, body: PresetBody) -> dict[str, Any]:
+    conn, _ = _get_conn()
+    try:
+        with conn:
+            if body.is_auto_default:
+                conn.execute("UPDATE scope_presets SET is_auto_default = 0")
+            conn.execute(
+                """
+                UPDATE scope_presets
+                   SET name = ?, description = ?, is_auto_default = ?, scope_json = ?,
+                       auto_draft = ?, auto_draft_tiers_json = ?, daily_ai_cap = ?,
+                       daily_draft_cap = ?, updated_at = ?
+                 WHERE id = ?
+                """,
+                (
+                    body.name.strip(),
+                    body.description,
+                    1 if body.is_auto_default else 0,
+                    json.dumps(body.scope, ensure_ascii=False),
+                    1 if body.auto_draft else 0,
+                    json.dumps(body.auto_draft_tiers),
+                    max(1, body.daily_ai_cap),
+                    max(0, body.daily_draft_cap),
+                    utc_now_iso(),
+                    int(preset_id),
+                ),
+            )
+        return {"ok": True, "id": preset_id}
+    finally:
+        conn.close()
+
+
+@router.delete("/presets/{preset_id}")
+def delete_preset(preset_id: int) -> dict[str, Any]:
+    conn, _ = _get_conn()
+    try:
+        with conn:
+            conn.execute("DELETE FROM scope_presets WHERE id = ?", (int(preset_id),))
+        return {"ok": True, "id": preset_id}
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Settings & BYO AI Providers / Per-Stage Model Routing
+# ---------------------------------------------------------------------------
+
+@router.get("/settings")
+def get_settings_endpoint() -> dict[str, Any]:
+    return load_settings()
+
+
+@router.put("/settings")
+def put_settings_endpoint(patch: dict[str, Any]) -> dict[str, Any]:
+    return save_local_settings(patch)
+
+
+@router.get("/providers")
+def get_providers_endpoint() -> dict[str, Any]:
+    cfg = load_providers_config()
+    providers_out: dict[str, Any] = {}
+    for pid, meta in (cfg.get("providers") or {}).items():
+        env_var = str(meta.get("api_key_env") or "")
+        providers_out[pid] = {
+            **meta,
+            "key_configured": True if not env_var else bool(get_secret(env_var)),
+        }
+    return {"providers": providers_out, "routing": cfg.get("routing") or {}}
+
+
+@router.put("/providers")
+def put_providers_endpoint(patch: dict[str, Any]) -> dict[str, Any]:
+    updated = save_local_providers_config(patch)
+    return {"ok": True, "providers": updated.get("providers"), "routing": updated.get("routing")}
+
+
+class SecretBody(BaseModel):
+    env_var: str
+    value: str
+
+
+@router.post("/providers/secret")
+def save_provider_secret(body: SecretBody) -> dict[str, Any]:
+    allowed = {
+        "NVIDIA_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+        "OPENROUTER_API_KEY", "CUSTOM_OPENAI_API_KEY", "CUSTOM_OPENAI_BASE_URL",
+        "OLLAMA_BASE_URL", "APPROVAL_EMAIL",
+    }
+    if body.env_var not in allowed:
+        raise HTTPException(status_code=400, detail=f"Unsupported secret key {body.env_var!r}")
+    set_secret(body.env_var, body.value)
+    return {"ok": True, "env_var": body.env_var, "configured": bool(body.value.strip())}
+
+
+class ProviderTestBody(BaseModel):
+    provider_id: str
+    model_id: str | None = None
+
+
+@router.post("/providers/test")
+def test_provider_endpoint(body: ProviderTestBody) -> dict[str, Any]:
+    router_inst = UniversalModelRouter()
+    return router_inst.test_provider(body.provider_id, body.model_id)
+
+
+# ---------------------------------------------------------------------------
+# Pipeline Execution (Direct or Event-Driven via n8n) + Live SSE Stream
+# ---------------------------------------------------------------------------
+
+class HarvestBody(BaseModel):
+    source_ids: list[str] | None = None
+    via_n8n: bool = False
+
+
+@router.post("/pipeline/harvest")
+def trigger_harvest(body: HarvestBody, bg: BackgroundTasks) -> dict[str, Any]:
+    settings = load_settings()
+    if body.via_n8n:
+        hook = trigger_n8n_webhook("harvest", {"source_ids": body.source_ids or []}, settings=settings)
+        if hook.get("dispatched"):
+            return {"ok": True, "dispatched_via": "n8n"}
+
+    def _run_bg() -> None:
+        c, st = _get_conn()
+        try:
+            execute_harvest(c, settings=st, source_ids=body.source_ids, trigger_src="ui")
+        finally:
+            c.close()
+
+    bg.add_task(_run_bg)
+    return {"ok": True, "dispatched_via": "worker"}
+
+
+class EvaluateBody(BaseModel):
+    scope: dict[str, Any] = Field(default_factory=dict)
+    job_ids: list[int] | None = None
+    ai_cap: int = 25
+    via_n8n: bool = False
+
+
+@router.post("/pipeline/evaluate")
+def trigger_evaluate(body: EvaluateBody, bg: BackgroundTasks) -> dict[str, Any]:
+    settings = load_settings()
+    if body.via_n8n:
+        hook = trigger_n8n_webhook(
+            "evaluate",
+            {"scope": body.scope, "job_ids": body.job_ids, "ai_cap": body.ai_cap},
+            settings=settings,
+        )
+        if hook.get("dispatched"):
+            return {"ok": True, "dispatched_via": "n8n"}
+
+    def _run_bg() -> None:
+        c, st = _get_conn()
+        try:
+            execute_scoped_evaluation(c, scope=body.scope, job_ids=body.job_ids, settings=st, ai_cap=body.ai_cap, trigger_src="ui")
+        finally:
+            c.close()
+
+    bg.add_task(_run_bg)
+    return {"ok": True, "dispatched_via": "worker"}
+
+
+class ScopedAutoBody(BaseModel):
+    preset_id: int | None = None
+    via_n8n: bool = False
+
+
+@router.post("/pipeline/scoped-auto")
+def trigger_scoped_auto(body: ScopedAutoBody, bg: BackgroundTasks) -> dict[str, Any]:
+    settings = load_settings()
+    if body.via_n8n:
+        hook = trigger_n8n_webhook("scoped_auto", {"preset_id": body.preset_id}, settings=settings)
+        if hook.get("dispatched"):
+            return {"ok": True, "dispatched_via": "n8n"}
+
+    def _run_bg() -> None:
+        c, st = _get_conn()
+        try:
+            execute_scoped_auto(c, preset_id=body.preset_id, settings=st, trigger_src="ui_auto")
+        finally:
+            c.close()
+
+    bg.add_task(_run_bg)
+    return {"ok": True, "dispatched_via": "worker"}
+
+
+@router.post("/pipeline/maintenance")
+def trigger_maintenance() -> dict[str, Any]:
+    conn, _ = _get_conn()
+    try:
+        return execute_maintenance(conn)
+    finally:
+        conn.close()
+
+
+@router.get("/events/stream")
+async def stream_events():
+    async def _gen():
+        async for evt in event_bus.subscribe():
+            yield f"data: {json.dumps(evt, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        _gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

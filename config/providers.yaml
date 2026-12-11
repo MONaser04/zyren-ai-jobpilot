@@ -1,0 +1,191 @@
+# ŽYREN AI JobPilot — Universal BYO Provider Registry & Per-Stage Model Routing
+# Users can customize any provider or swap any stage model directly from the Web UI
+# (stored locally in config/providers.local.yaml, gitignored) without editing code.
+
+providers:
+  nvidia_nim:
+    label: "NVIDIA NIM"
+    protocol: "openai_compatible"
+    base_url: "https://integrate.api.nvidia.com/v1"
+    rerank_url: "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking"
+    api_key_env: "NVIDIA_API_KEY"
+    rpm_limit: 40
+    enabled: true
+    models:
+      - id: "minimaxai/minimax-m3.1-flash"
+        family: "minimaxai"
+        roles: ["analyzer", "drafter", "onboarding"]
+        context: 131072
+        max_tokens: 6144
+        structured_output: true
+        json_schema_strict: true
+      - id: "mistralai/mistral-large-4-1t-a52b"
+        family: "mistralai"
+        roles: ["analyzer", "drafter", "onboarding"]
+        context: 131072
+        max_tokens: 6144
+        structured_output: true
+        json_schema_strict: true
+      - id: "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        family: "nvidia"
+        roles: ["critic", "analyzer", "drafter"]
+        context: 131072
+        max_tokens: 8192
+        structured_output: true
+        json_schema_strict: true
+      - id: "nvidia/nemotron-3.5-embed-8b"
+        family: "nvidia"
+        roles: ["embed"]
+        dimensions: 4096
+      - id: "nvidia/nemotron-3.5-rerank-8b"
+        family: "nvidia"
+        roles: ["rerank"]
+
+  google_gemini:
+    label: "Google Gemini"
+    protocol: "google_gemini"
+    base_url: "https://generativelanguage.googleapis.com/v1beta"
+    decisions_url: "https://generativelanguage.googleapis.com/v1beta/decisions"
+    api_key_env: "GEMINI_API_KEY"
+    rpm_limit: 180
+    enabled: true
+    models:
+      - id: "gemini-decision-1"
+        family: "google"
+        roles: ["decision_gate"]
+      - id: "gemini-2.5-flash"
+        family: "google"
+        roles: ["analyzer", "drafter", "critic", "onboarding"]
+        context: 1000000
+        max_tokens: 8192
+        structured_output: true
+      - id: "gemini-2.5-pro"
+        family: "google"
+        roles: ["analyzer", "drafter", "critic", "onboarding"]
+        context: 1000000
+        max_tokens: 8192
+        structured_output: true
+      - id: "text-embedding-004"
+        family: "google"
+        roles: ["embed"]
+        dimensions: 768
+
+  openai:
+    label: "OpenAI"
+    protocol: "openai_compatible"
+    base_url: "https://api.openai.com/v1"
+    api_key_env: "OPENAI_API_KEY"
+    rpm_limit: 120
+    enabled: true
+    models:
+      - id: "gpt-4o-mini"
+        family: "openai"
+        roles: ["analyzer", "drafter", "critic", "onboarding"]
+        context: 128000
+        max_tokens: 8192
+        structured_output: true
+        json_schema_strict: true
+      - id: "gpt-4o"
+        family: "openai"
+        roles: ["analyzer", "drafter", "critic", "onboarding"]
+        context: 128000
+        max_tokens: 8192
+        structured_output: true
+        json_schema_strict: true
+      - id: "text-embedding-3-small"
+        family: "openai"
+        roles: ["embed"]
+        dimensions: 1536
+
+  anthropic:
+    label: "Anthropic Claude"
+    protocol: "anthropic"
+    base_url: "https://api.anthropic.com/v1"
+    api_key_env: "ANTHROPIC_API_KEY"
+    rpm_limit: 60
+    enabled: true
+    models:
+      - id: "claude-sonnet-4-20250514"
+        family: "anthropic"
+        roles: ["analyzer", "drafter", "critic", "onboarding"]
+        context: 200000
+        max_tokens: 8192
+      - id: "claude-haiku-4-5-20251001"
+        family: "anthropic"
+        roles: ["analyzer", "drafter", "onboarding"]
+        context: 200000
+        max_tokens: 8192
+
+  openrouter:
+    label: "OpenRouter (Any Model)"
+    protocol: "openai_compatible"
+    base_url: "https://openrouter.ai/api/v1"
+    api_key_env: "OPENROUTER_API_KEY"
+    rpm_limit: 120
+    enabled: true
+    models:
+      - id: "google/gemini-2.5-flash"
+        family: "google"
+        roles: ["analyzer", "drafter", "onboarding"]
+      - id: "anthropic/claude-sonnet-4"
+        family: "anthropic"
+        roles: ["drafter", "critic"]
+      - id: "deepseek/deepseek-chat"
+        family: "deepseek"
+        roles: ["analyzer", "drafter"]
+
+  ollama_local:
+    label: "Local Ollama / LM Studio"
+    protocol: "openai_compatible"
+    base_url: "http://host.docker.internal:11434/v1"
+    api_key_env: ""
+    rpm_limit: 600
+    enabled: true
+    models:
+      - id: "llama3.1:8b"
+        family: "meta_local"
+        roles: ["analyzer", "drafter", "critic", "onboarding"]
+      - id: "qwen2.5:14b"
+        family: "qwen_local"
+        roles: ["analyzer", "drafter", "critic", "onboarding"]
+      - id: "nomic-embed-text"
+        family: "nomic_local"
+        roles: ["embed"]
+        dimensions: 768
+
+routing:
+  onboarding:
+    enabled: true
+    primary: { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" }
+    fallbacks:
+      - { provider: "nvidia_nim", model: "mistralai/mistral-large-4-1t-a52b" }
+      - { provider: "google_gemini", model: "gemini-2.5-flash" }
+  decision_gate:
+    enabled: false
+    primary: { provider: "google_gemini", model: "gemini-decision-1" }
+    fallbacks: []
+  embed:
+    enabled: true
+    primary: { provider: "nvidia_nim", model: "nvidia/nemotron-3.5-embed-8b" }
+    fallbacks: []
+  rerank:
+    enabled: true
+    primary: { provider: "nvidia_nim", model: "nvidia/nemotron-3.5-rerank-8b" }
+    fallbacks: []
+  analyzer:
+    enabled: true
+    primary: { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" }
+    fallbacks:
+      - { provider: "nvidia_nim", model: "mistralai/mistral-large-4-1t-a52b" }
+      - { provider: "nvidia_nim", model: "nvidia/nemotron-3.5-super-vl-120b-a12b" }
+  drafter:
+    enabled: true
+    primary: { provider: "nvidia_nim", model: "mistralai/mistral-large-4-1t-a52b" }
+    fallbacks:
+      - { provider: "nvidia_nim", model: "minimaxai/minimax-m3.1-flash" }
+      - { provider: "nvidia_nim", model: "nvidia/nemotron-3.5-super-vl-120b-a12b" }
+  critic:
+    enabled: true
+    enforce_cross_family: true
+    primary: { provider: "nvidia_nim", model: "nvidia/nemotron-3.5-super-vl-120b-a12b" }
+    fallbacks: []

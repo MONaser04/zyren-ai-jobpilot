@@ -1,0 +1,56 @@
+{
+  "name": "04 - Weekly Database Maintenance & Atomic Backup (v2.0)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 3 * * 0"
+            }
+          ]
+        }
+      },
+      "id": "sched-maint-1",
+      "name": "Weekly Sunday 03:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 240]
+    },
+    {
+      "parameters": {},
+      "id": "manual-maint-1",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 420]
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "import json, subprocess, sys\n\ncmd = [sys.executable, '/workspace/scripts/run_stage.py', '--action', 'maintenance']\nproc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)\nif proc.returncode != 0:\n    raise RuntimeError(f'maintenance failed ({proc.returncode}): {proc.stderr[-1500:]}')\nlines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]\nreturn [{'json': json.loads(lines[-1]) if lines else {'ok': True}}]"
+      },
+      "id": "py-maint-1",
+      "name": "Run DB Backup & Prune",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 320]
+    }
+  ],
+  "connections": {
+    "Weekly Sunday 03:00": {
+      "main": [[{ "node": "Run DB Backup & Prune", "type": "main", "index": 0 }]]
+    },
+    "Manual Trigger": {
+      "main": [[{ "node": "Run DB Backup & Prune", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "tags": [{ "name": "zyren-jobpilot-v2" }]
+}

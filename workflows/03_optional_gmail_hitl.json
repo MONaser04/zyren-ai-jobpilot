@@ -1,0 +1,55 @@
+{
+  "name": "03 - Optional Gmail Digest & Remote Approval (v2.0)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Optional Remote Notifications\n\nBy default, all triage and Approve-First cover letter drafting happen inside the **ŽYREN AI JobPilot Web UI** (`http://127.0.0.1:8080`).\n\nActivate this workflow ONLY if you want:\n- Daily Gmail summary digests, OR\n- Remote per-job approval emails when away from your desk.\n\n(An optional Telegram node can also be connected to the same Webhook payload if desired.)",
+        "height": 220,
+        "width": 420
+      },
+      "id": "note-notif-1",
+      "name": "Optional Notifications Guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [200, 80]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jobpilot-notify",
+        "options": {}
+      },
+      "id": "wh-notify-1",
+      "name": "Notification Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 360]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.body.email || $env.APPROVAL_EMAIL }}",
+        "subject": "={{ $json.body.subject || 'ŽYREN AI JobPilot Update' }}",
+        "message": "={{ $json.body.html || $json.body.text || 'Open http://127.0.0.1:8080 to review fresh matches.' }}",
+        "options": {}
+      },
+      "id": "gmail-send-1",
+      "name": "Send Gmail Digest / Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [540, 360],
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Notification Webhook": {
+      "main": [[{ "node": "Send Gmail Digest / Alert", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "tags": [{ "name": "zyren-jobpilot-v2" }]
+}

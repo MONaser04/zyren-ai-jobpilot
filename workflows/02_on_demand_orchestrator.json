@@ -1,0 +1,56 @@
+{
+  "name": "02 - On-Demand Event Orchestrator (v2.0)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jobpilot-orchestrator",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-orch-1",
+      "name": "Webhook (UI / API Trigger)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "import json, os, subprocess, sys\n\nreq = _items[0]['json']\nheaders = {k.lower(): v for k, v in (req.get('headers') or {}).items()}\nexpected = os.environ.get('N8N_WEBHOOK_SECRET', '').strip()\nif expected and headers.get('x-jobpilot-secret', '') != expected:\n    raise PermissionError('Invalid X-JobPilot-Secret header')\n\nbody = req.get('body') if isinstance(req.get('body'), dict) else req\naction = str(body.get('action') or '').strip()\nif action not in ('harvest', 'evaluate', 'draft', 'scoped_auto', 'maintenance'):\n    raise ValueError(f'Unsupported action: {action}')\n\npayload_str = json.dumps(body.get('payload') or {}, ensure_ascii=False)\ncmd = [\n    sys.executable,\n    '/workspace/scripts/run_stage.py',\n    '--action', action,\n    '--payload-json', payload_str,\n]\nproc = subprocess.run(cmd, capture_output=True, text=True, timeout=7200)\nif proc.returncode != 0:\n    raise RuntimeError(f'{action} failed ({proc.returncode}): {proc.stderr[-1500:]}')\nlines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]\nresult = json.loads(lines[-1]) if lines else {'ok': True}\nreturn [{'json': result}]"
+      },
+      "id": "py-orch-dispatch",
+      "name": "Execute Action (Python Runner)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "resp-orch-1",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [820, 300]
+    }
+  ],
+  "connections": {
+    "Webhook (UI / API Trigger)": {
+      "main": [[{ "node": "Execute Action (Python Runner)", "type": "main", "index": 0 }]]
+    },
+    "Execute Action (Python Runner)": {
+      "main": [[{ "node": "Respond JSON", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "tags": [{ "name": "zyren-jobpilot-v2" }]
+}

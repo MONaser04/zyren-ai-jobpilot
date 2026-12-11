@@ -1,0 +1,76 @@
+{
+  "name": "01 - Scheduled Scoped Auto Pipeline (v2.0)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "sched-auto-1",
+      "name": "Daily Schedule (07:30)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {},
+      "id": "manual-auto-1",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 440]
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "import json, subprocess, sys\n\ncmd = [sys.executable, '/workspace/scripts/run_stage.py', '--action', 'scoped_auto']\nproc = subprocess.run(cmd, capture_output=True, text=True, timeout=7200)\nif proc.returncode != 0:\n    raise RuntimeError(f'scoped_auto failed ({proc.returncode}): {proc.stderr[-1500:]}')\nlines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]\npayload = json.loads(lines[-1]) if lines else {'ok': True}\nreturn [{'json': payload}]"
+      },
+      "id": "py-scoped-auto",
+      "name": "Run Scoped Auto (Python Runner)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 340]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.ok === true }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-ok-1",
+      "name": "Run Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [800, 340]
+    }
+  ],
+  "connections": {
+    "Daily Schedule (07:30)": {
+      "main": [[{ "node": "Run Scoped Auto (Python Runner)", "type": "main", "index": 0 }]]
+    },
+    "Manual Trigger": {
+      "main": [[{ "node": "Run Scoped Auto (Python Runner)", "type": "main", "index": 0 }]]
+    },
+    "Run Scoped Auto (Python Runner)": {
+      "main": [[{ "node": "Run Succeeded?", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none"
+  },
+  "tags": [{ "name": "zyren-jobpilot-v2" }]
+}

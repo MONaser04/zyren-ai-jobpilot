@@ -1,21 +1,21 @@
 {
-  "mode": "approval",
-  "dailyCostCapUsd": 0,
-  "dailyAiPassCap": 0,
-  "maxJobsPerRun": 0,
-  "maxRankAttempts": 3,
-  "rerankAggregation": "max",
-  "approval": {
-    "channel": "gmail",
-    "pauseForGmail": true,
-    "approveLabel": "Approve",
-    "declineLabel": "Decline"
+  "appName": "ŽYREN AI JobPilot",
+  "version": "2.0.0",
+  "onboarding": {
+    "completed": false
+  },
+  "ui": {
+    "language": "en",
+    "theme": "dark",
+    "complexity": "simple"
   },
   "profile": {
-    "displayName": "Your Name",
-    "headerLine": "Your Name | City, Country | you@example.com | github.com/yourhandle",
-    "senderCity": "Your City",
+    "displayName": "",
+    "headerLine": "",
+    "senderCity": "",
     "headline": "",
+    "summary": "",
+    "targetRoles": [],
     "preferredDomains": [],
     "primaryTrackKeywords": [],
     "secondaryTrackKeywords": [],
@@ -25,6 +25,11 @@
     "targetDegree": "",
     "completedDegrees": [],
     "maxHoursPerWeek": 40,
+    "links": {
+      "github": "",
+      "linkedin": "",
+      "portfolio": ""
+    },
     "languageCeiling": {
       "enabled": false,
       "maxCefr": "C2",
@@ -66,56 +71,77 @@
       "exemptLanguages": []
     }
   },
+  "stages": {
+    "decisionGateEnabled": false,
+    "embeddingsEnabled": true,
+    "rerankEnabled": true,
+    "eligibilityEnabled": true,
+    "gate2CriticEnabled": true
+  },
+  "scopedAuto": {
+    "enabled": false,
+    "scheduleCron": "0 9 * * *",
+    "autoDraftEnabled": false,
+    "autoDraftTiers": ["A"],
+    "dailyAiCap": 25,
+    "dailyDraftCap": 5,
+    "dailyCostCapUsd": 0,
+    "defaultScope": {
+      "dateMode": "relative_hours",
+      "relativeHours": 24,
+      "relativeDays": 1,
+      "specificDates": [],
+      "dateFrom": null,
+      "dateTo": null,
+      "sources": [],
+      "companyMode": "all_unmuted",
+      "companies": [],
+      "workModes": [],
+      "includeNoise": false
+    }
+  },
   "decisionGate": {
-    "enabled": true,
-    "model": "gemini-decision-1",
-    "endpoint": "https://generativelanguage.googleapis.com/v1beta/decisions",
-    "noFallback": true,
-    "dailyRequestCap": 15000,
-    "requestsPerMinute": 180,
-    "tokensPerMinute": 47500,
-    "concurrency": 6,
     "maxDescriptionChars": 2500,
     "minSubstantiveChars": 80,
     "ineligibleProbThreshold": 0.75,
     "minConfidenceForAutoReject": 0.85,
     "eligibleMinNoul": 0.65,
     "overallIneligibleMinProb": 0.85,
-    "timeoutSeconds": 30,
-    "maxRetries": 5,
-    "maxRetryDelaySeconds": 65
+    "dailyRequestCap": 15000,
+    "requestsPerMinute": 180,
+    "tokensPerMinute": 47500,
+    "concurrency": 6
   },
   "freshness": {
     "maxAgeDays": 30,
     "timezone": "Europe/Berlin",
-    "ingestCooldownMinutes": 180
+    "ingestCooldownMinutes": 60
   },
   "scoring": {
-    "rerankPassageThreshold": 480,
+    "ftsShortlistLimit": 250,
+    "rerankPassageThreshold": 120,
     "rrfK": 60,
-    "rrfWindowSize": 200,
-    "scoringPoolLimit": 0,
-    "topNCandidates": 0,
-    "priority1Boost": 0.25,
-    "tierADeltaFromTop": 0.25,
-    "tierBDeltaFromTop": 0.75,
-    "enforceTrackGate": false,
-    "embedModel": "nvidia/nemotron-3.5-embed-8b",
-    "embedDimensions": 4096,
-    "rerankModel": "nvidia/nemotron-3.5-rerank-8b"
+    "tierAMinScore": 78,
+    "tierBMinScore": 58,
+    "priority1Boost": 8.0,
+    "enforceTrackGate": false
   },
-  "stage6": {
-    "tiers": [
-      "A",
-      "B"
-    ],
-    "allowUnclear": true
+  "notifications": {
+    "gmailDigestEnabled": false,
+    "gmailPerJobApprovalEnabled": false,
+    "telegramEnabled": false,
+    "recipientEmail": ""
+  },
+  "n8n": {
+    "enabled": true,
+    "baseUrl": "http://n8n:5678"
   },
   "atsDiscovery": {
     "enabled": true,
+    "autoAddToMainQueue": false,
     "collinfoUrl": "https://index.commoncrawl.org/collinfo.json",
     "cacheHours": 24,
-    "maxBoardsPerCycle": 25,
+    "maxBoardsPerDiscovery": 40,
     "cdxLimitPerPattern": 120,
     "providers": [
       "personio",
@@ -124,18 +150,11 @@
       "greenhouse",
       "lever",
       "ashby"
-    ],
-    "seedSlugs": {
-      "personio": [
-        "1komma5grad"
-      ],
-      "workable": [
-        "011h"
-      ],
-      "recruitee": [
-        "personio"
-      ]
-    }
+    ]
+  },
+  "experimentalPlugins": {
+    "jobspyGuestEnabled": false,
+    "jobspyMaxResultsPerSite": 25
   },
   "blockedHosts": [
     "linkedin.com",
@@ -143,31 +162,50 @@
   ],
   "boards": [
     {
+      "id": "arbeitsagentur-de",
+      "name": "Bundesagentur für Arbeit (DE)",
+      "type": "arbeitsagentur",
+      "company": "Arbeitsagentur",
+      "url": "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v6/jobs",
+      "params": {
+        "was": "",
+        "wo": "",
+        "veroeffentlichtseit": 7,
+        "size": 50
+      },
+      "maxPages": 2,
+      "enabled": true
+    },
+    {
       "id": "arbeitnow-de",
+      "name": "Arbeitnow (DE / EU)",
       "type": "arbeitnow",
       "company": "Arbeitnow",
       "url": "https://www.arbeitnow.com/api/job-board-api?page=1",
-      "maxPages": 5,
+      "maxPages": 3,
       "enabled": true
     },
     {
       "id": "himalayas-remote",
+      "name": "Himalayas Remote",
       "type": "himalayas",
       "company": "Himalayas",
-      "url": "https://himalayas.app/jobs/api/search?limit=100",
-      "pageLimit": 100,
-      "maxPages": 4,
+      "url": "https://himalayas.app/jobs/api/search?limit=50",
+      "pageLimit": 50,
+      "maxPages": 2,
       "enabled": true
     },
     {
       "id": "jobicy-remote",
+      "name": "Jobicy Remote",
       "type": "jobicy",
       "company": "Jobicy",
-      "url": "https://jobicy.com/api/v2/remote-jobs?count=100",
+      "url": "https://jobicy.com/api/v2/remote-jobs?count=50",
       "enabled": true
     },
     {
       "id": "remoteok",
+      "name": "RemoteOK",
       "type": "remoteok",
       "company": "RemoteOK",
       "url": "https://remoteok.com/api",
@@ -175,54 +213,41 @@
     },
     {
       "id": "weworkremotely-rss",
+      "name": "WeWorkRemotely RSS",
       "type": "weworkremotely",
       "company": "WeWorkRemotely",
       "url": "https://weworkremotely.com/remote-jobs.rss",
       "enabled": true
     },
     {
-      "id": "workingnomads",
-      "type": "workingnomads",
-      "company": "WorkingNomads",
-      "url": "https://www.workingnomads.com/api/exposed_jobs/",
-      "enabled": true
-    },
-    {
       "id": "remotive",
+      "name": "Remotive",
       "type": "remotive",
       "company": "Remotive",
-      "url": "https://remotive.com/api/remote-jobs",
-      "quotaKey": "remotive",
+      "url": "https://remotive.com/api/remote-jobs?limit=50",
       "maxDailyRequests": 4,
       "enabled": true
     },
     {
-      "id": "germantechjobs-de",
-      "type": "germantechjobs",
-      "company": "GermanTechJobs.de",
-      "url": "https://germantechjobs.de/api/jobsLight",
-      "detailBaseUrl": "https://germantechjobs.de/api/job/",
-      "maxDetails": 25,
-      "enabled": false
-    },
-    {
       "id": "4dayweek",
+      "name": "4dayweek.io",
       "type": "4dayweek",
       "company": "4dayweek.io",
       "url": "https://4dayweek.io/api/v2/jobs",
-      "maxPages": 5,
+      "maxPages": 2,
       "enabled": true
     },
     {
       "id": "greenhouse-gitlab",
+      "name": "GitLab (Greenhouse)",
       "type": "greenhouse",
       "company": "GitLab",
       "url": "https://boards-api.greenhouse.io/v1/boards/gitlab/jobs?content=true",
-      "detailBaseUrl": "https://boards-api.greenhouse.io/v1/boards/gitlab/jobs/",
       "enabled": true
     },
     {
       "id": "lever-spotify",
+      "name": "Spotify (Lever)",
       "type": "lever",
       "company": "Spotify",
       "url": "https://api.lever.co/v0/postings/spotify?mode=json",
@@ -230,6 +255,7 @@
     },
     {
       "id": "ashby-n8n",
+      "name": "n8n (Ashby)",
       "type": "ashby",
       "company": "n8n",
       "url": "https://api.ashbyhq.com/posting-api/job-board/n8n",
@@ -237,6 +263,7 @@
     },
     {
       "id": "ashby-linear",
+      "name": "Linear (Ashby)",
       "type": "ashby",
       "company": "Linear",
       "url": "https://api.ashbyhq.com/posting-api/job-board/linear",

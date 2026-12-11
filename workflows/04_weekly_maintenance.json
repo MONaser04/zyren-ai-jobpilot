@@ -1,4 +1,5 @@
 {
+  "id": "zyren-v2-weekly-maintenance",
   "name": "04 - Weekly Database Maintenance & Atomic Backup (v2.0)",
   "active": false,
   "nodes": [
@@ -52,5 +53,5 @@
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "none"
   },
-  "tags": [{ "name": "zyren-jobpilot-v2" }]
+  "tags": []
 }

@@ -1,4 +1,5 @@
 {
+  "id": "zyren-v2-on-demand-orchestrator",
   "name": "02 - On-Demand Event Orchestrator (v2.0)",
   "active": false,
   "nodes": [
@@ -52,5 +53,5 @@
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "none"
   },
-  "tags": [{ "name": "zyren-jobpilot-v2" }]
+  "tags": []
 }

@@ -1,4 +1,5 @@
 {
+  "id": "zyren-v2-scheduled-scoped-auto",
   "name": "01 - Scheduled Scoped Auto Pipeline (v2.0)",
   "active": false,
   "nodes": [
@@ -72,5 +73,5 @@
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "none"
   },
-  "tags": [{ "name": "zyren-jobpilot-v2" }]
+  "tags": []
 }

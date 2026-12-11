@@ -246,7 +246,7 @@ def _llm_analyze_cv(
     router: UniversalModelRouter | None = None,
 ) -> tuple[dict[str, Any] | None, str, str]:
     """Use configured onboarding LLM (any BYO provider) to extract crisp atomic facts + rich search profile."""
-    active_router = router or UniversalModelRouter(timeout_seconds=45.0)
+    active_router = router or UniversalModelRouter(timeout_seconds=180.0)
     if not active_router.is_role_enabled("onboarding"):
         return None, "", "Onboarding AI stage is disabled in Settings & AI."
     scrubbed_cv = scrub_contact_pii(raw_text)[:14000]

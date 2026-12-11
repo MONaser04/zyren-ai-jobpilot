@@ -705,14 +705,27 @@ class UniversalModelRouter:
         eff_stage = (stage or "").lower()
         try:
             api_key = self._resolve_api_key(target)
-            with httpx.Client(timeout=httpx.Timeout(22.0), transport=self.transport) as client:
+            with httpx.Client(timeout=httpx.Timeout(35.0), transport=self.transport) as client:
                 # 1. Decision gate model test
                 if eff_stage == "decision_gate" or "decision" in low_m:
                     endpoint = str(target.extra.get("decisions_url") or "https://generativelanguage.googleapis.com/v1beta/decisions")
                     resp = client.post(
                         endpoint,
                         headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                        json={"model": chosen, "input": "Python developer role in Berlin", "questions": [{"id": "q1", "text": "Is this a Python role?"}]},
+                        json={
+                            "model": chosen,
+                            "input": "Python backend engineer role in Berlin",
+                            "questions": {
+                                "is_python_role": {
+                                    "type": "choice",
+                                    "instructions": "Is this a Python role?",
+                                    "criteria": {
+                                        "yes": "Mentions Python.",
+                                        "no": "Does not mention Python.",
+                                    },
+                                }
+                            },
+                        },
                     )
                     if resp.status_code != 200:
                         raise httpx.HTTPStatusError(f"HTTP {resp.status_code}: {resp.text[:200]}", request=resp.request, response=resp)

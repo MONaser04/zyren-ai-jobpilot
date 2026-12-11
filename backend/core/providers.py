@@ -561,8 +561,132 @@ class UniversalModelRouter:
         resp.raise_for_status()
         return dict(resp.json())
 
-    def test_provider(self, provider_id: str, model_id: str | None = None) -> dict[str, Any]:
-        """Verify live reachability & credentials for a user-configured provider."""
+    _LIVE_MODELS_CACHE: dict[str, tuple[float, list[str]]] = {}
+
+    def list_live_models(self, provider_id: str, *, force_refresh: bool = False) -> dict[str, Any]:
+        """Dynamically fetch ALL live models from the provider's official /models endpoint (cached 5m)."""
+        p = (self.cfg.get("providers") or {}).get(provider_id)
+        if not p:
+            return {"ok": False, "provider_id": provider_id, "live": False, "models": [], "error": f"Unknown provider {provider_id!r}"}
+
+        fallback_models = [
+            str(m["id"] if isinstance(m, dict) else m)
+            for m in (p.get("models") or [])
+            if (isinstance(m, dict) and m.get("id")) or isinstance(m, str)
+        ]
+
+        now = time.monotonic()
+        cached = self._LIVE_MODELS_CACHE.get(provider_id)
+        if not force_refresh and cached and (now - cached[0]) < 300.0:
+            return {
+                "ok": True,
+                "provider_id": provider_id,
+                "live": True,
+                "cached": True,
+                "count": len(cached[1]),
+                "models": cached[1],
+                "error": "",
+            }
+
+        protocol = str(p.get("protocol") or "openai_compatible")
+        base_url = str(p.get("base_url") or "").rstrip("/")
+        env_var = str(p.get("api_key_env") or "")
+        api_key = get_secret(env_var) if env_var else ""
+
+        if env_var and not api_key:
+            return {
+                "ok": True,
+                "provider_id": provider_id,
+                "live": False,
+                "cached": False,
+                "count": len(fallback_models),
+                "models": fallback_models,
+                "error": f"Add {env_var} to fetch live model catalog.",
+            }
+
+        discovered: list[str] = []
+        err_msg = ""
+        try:
+            with httpx.Client(timeout=httpx.Timeout(12.0), transport=self.transport) as client:
+                if protocol == "google_gemini":
+                    page_token = ""
+                    for _ in range(4):
+                        q = f"?key={api_key}&pageSize=100" + (f"&pageToken={page_token}" if page_token else "")
+                        resp = client.get(f"{base_url}/models{q}")
+                        resp.raise_for_status()
+                        data = resp.json()
+                        for item in (data.get("models") or []):
+                            name = str(item.get("name") or "").replace("models/", "").strip()
+                            if name:
+                                discovered.append(name)
+                        page_token = str(data.get("nextPageToken") or "")
+                        if not page_token:
+                            break
+                    if "gemini-decision-1" not in discovered:
+                        discovered.append("gemini-decision-1")
+                elif protocol == "anthropic":
+                    resp = client.get(
+                        f"{base_url}/models",
+                        headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"},
+                    )
+                    resp.raise_for_status()
+                    for item in (resp.json().get("data") or []):
+                        mid = str(item.get("id") or "").strip()
+                        if mid:
+                            discovered.append(mid)
+                else:
+                    # OpenAI-compatible (/models) — NVIDIA NIM, OpenAI, OpenRouter, Ollama, LM Studio, Custom
+                    headers = {"Accept": "application/json"}
+                    if api_key:
+                        headers["Authorization"] = f"Bearer {api_key}"
+                    resp = client.get(f"{base_url}/models", headers=headers)
+                    if resp.status_code == 200:
+                        payload = resp.json()
+                        items = payload.get("data") if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
+                        for item in (items or []):
+                            mid = str(item.get("id") or item.get("name") or "").strip() if isinstance(item, dict) else str(item).strip()
+                            if mid:
+                                discovered.append(mid)
+                    elif "11434" in base_url:
+                        # Ollama native fallback (/api/tags)
+                        root = base_url.rsplit("/v1", 1)[0]
+                        r2 = client.get(f"{root}/api/tags")
+                        r2.raise_for_status()
+                        for item in (r2.json().get("models") or []):
+                            mid = str(item.get("name") or "").strip()
+                            if mid:
+                                discovered.append(mid)
+                    else:
+                        resp.raise_for_status()
+        except Exception as exc:
+            err_msg = f"{type(exc).__name__}: {exc}"[:220]
+
+        if discovered:
+            # Deduplicate while preserving sorted readability
+            merged = sorted(set(discovered) | set(fallback_models))
+            self._LIVE_MODELS_CACHE[provider_id] = (now, merged)
+            return {
+                "ok": True,
+                "provider_id": provider_id,
+                "live": True,
+                "cached": False,
+                "count": len(merged),
+                "models": merged,
+                "error": "",
+            }
+
+        return {
+            "ok": False if err_msg else True,
+            "provider_id": provider_id,
+            "live": False,
+            "cached": False,
+            "count": len(fallback_models),
+            "models": fallback_models,
+            "error": err_msg,
+        }
+
+    def test_provider(self, provider_id: str, model_id: str | None = None, stage: str | None = None) -> dict[str, Any]:
+        """Verify live reachability & credentials for any provider and exact model (chat, embed, rerank, or decision)."""
         p = (self.cfg.get("providers") or {}).get(provider_id)
         if not p:
             return {"ok": False, "error": f"Unknown provider {provider_id!r}"}
@@ -572,35 +696,76 @@ class UniversalModelRouter:
             if isinstance(m, dict) and any(r in (m.get("roles") or []) for r in ("onboarding", "analyzer", "drafter", "critic"))
         ]
         default_m = (chat_models[0]["id"] if chat_models else (models[0]["id"] if models else ""))
-        chosen = model_id or default_m
+        chosen = (model_id or "").strip() or default_m
         if not chosen:
             return {"ok": False, "error": "No model specified for provider test"}
         target = self._resolve_target(provider_id, chosen)
         t0 = time.monotonic()
+        low_m = chosen.lower()
+        eff_stage = (stage or "").lower()
         try:
-            res = self.complete_json(
-                None,
-                "analyzer",
-                [{"role": "user", "content": 'Reply with JSON: {"status": "ok"}'}],
-                schema=None,
-                temperature=0.0,
-                allow_fallback=False,
-            ) if False else None
-            # Direct targeted ping
-            with httpx.Client(timeout=httpx.Timeout(20.0), transport=self.transport) as client:
-                msgs = [{"role": "user", "content": 'Reply with JSON: {"ok": true}'}]
-                if target.protocol == "google_gemini":
-                    txt, _ = self._call_google_gemini_chat(client, target, msgs, expect_json=True, temperature=0.0)
-                elif target.protocol == "anthropic":
-                    txt, _ = self._call_anthropic_chat(client, target, msgs, temperature=0.0)
+            api_key = self._resolve_api_key(target)
+            with httpx.Client(timeout=httpx.Timeout(22.0), transport=self.transport) as client:
+                # 1. Decision gate model test
+                if eff_stage == "decision_gate" or "decision" in low_m:
+                    endpoint = str(target.extra.get("decisions_url") or "https://generativelanguage.googleapis.com/v1beta/decisions")
+                    resp = client.post(
+                        endpoint,
+                        headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                        json={"model": chosen, "input": "Python developer role in Berlin", "questions": [{"id": "q1", "text": "Is this a Python role?"}]},
+                    )
+                    if resp.status_code != 200:
+                        raise httpx.HTTPStatusError(f"HTTP {resp.status_code}: {resp.text[:200]}", request=resp.request, response=resp)
+                    preview = "Decision API OK"
+                # 2. Rerank model test
+                elif eff_stage == "rerank" or "rerank" in low_m:
+                    rurl = str(target.extra.get("rerank_url") or f"{target.base_url}/reranking")
+                    headers = {"Content-Type": "application/json"}
+                    if api_key:
+                        headers["Authorization"] = f"Bearer {api_key}"
+                    resp = client.post(
+                        rurl,
+                        headers=headers,
+                        json={"model": chosen, "query": {"text": "Python engineer"}, "passages": [{"text": "Backend Python developer"}]},
+                    )
+                    if resp.status_code != 200:
+                        raise httpx.HTTPStatusError(f"HTTP {resp.status_code}: {resp.text[:200]}", request=resp.request, response=resp)
+                    preview = "Rerank API OK"
+                # 3. Embedding model test
+                elif eff_stage == "embed" or "embed" in low_m:
+                    if target.protocol == "google_gemini":
+                        resp = client.post(
+                            f"{target.base_url}/models/{chosen}:embedContent?key={api_key}",
+                            json={"content": {"parts": [{"text": "hello"}]}},
+                        )
+                    else:
+                        headers = {"Content-Type": "application/json"}
+                        if api_key:
+                            headers["Authorization"] = f"Bearer {api_key}"
+                        payload: dict[str, Any] = {"model": chosen, "input": ["hello"]}
+                        if "nvidia" in target.base_url:
+                            payload["input_type"] = "query"
+                            payload["truncate"] = "END"
+                        resp = client.post(f"{target.base_url}/embeddings", headers=headers, json=payload)
+                    if resp.status_code != 200:
+                        raise httpx.HTTPStatusError(f"HTTP {resp.status_code}: {resp.text[:200]}", request=resp.request, response=resp)
+                    preview = "Embeddings API OK"
+                # 4. Standard Chat / LLM model test
                 else:
-                    txt, _ = self._call_openai_chat(client, target, msgs, schema=None, schema_name="ping", temperature=0.0)
+                    msgs = [{"role": "user", "content": 'Reply with JSON: {"ok": true}'}]
+                    if target.protocol == "google_gemini":
+                        txt, _ = self._call_google_gemini_chat(client, target, msgs, expect_json=True, temperature=0.0)
+                    elif target.protocol == "anthropic":
+                        txt, _ = self._call_anthropic_chat(client, target, msgs, temperature=0.0)
+                    else:
+                        txt, _ = self._call_openai_chat(client, target, msgs, schema=None, schema_name="ping", temperature=0.0)
+                    preview = txt[:120]
             return {
                 "ok": True,
                 "provider": provider_id,
                 "model": chosen,
                 "latency_ms": round((time.monotonic() - t0) * 1000.0, 1),
-                "preview": txt[:120],
+                "preview": preview,
             }
         except Exception as exc:
             return {
@@ -609,4 +774,5 @@ class UniversalModelRouter:
                 "model": chosen,
                 "latency_ms": round((time.monotonic() - t0) * 1000.0, 1),
                 "error": f"{type(exc).__name__}: {exc}",
+                "detail": f"{type(exc).__name__}: {exc}",
             }

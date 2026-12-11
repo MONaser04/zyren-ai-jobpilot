@@ -304,12 +304,23 @@ export const api = {
 
   getProviders: () => request<{ providers: Record<string, any>; routing: Record<string, any> }>('/api/providers'),
   putProviders: (patch: any) => request<any>('/api/providers', { method: 'PUT', body: JSON.stringify(patch) }),
+  listProviderModels: (providerId: string, refresh = false) =>
+    request<{ ok: boolean; provider_id: string; live: boolean; count: number; models: string[]; error?: string }>(
+      `/api/providers/${encodeURIComponent(providerId)}/models?refresh=${refresh ? 'true' : 'false'}`,
+    ),
+  createCustomProvider: (payload: { label: string; base_url: string; protocol: string; api_key?: string; rpm_limit?: number }) =>
+    request<{ ok: boolean; provider_id: string; live_models: any }>('/api/providers/custom', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteCustomProvider: (providerId: string) =>
+    request<{ ok: boolean }>(`/api/providers/custom/${encodeURIComponent(providerId)}`, { method: 'DELETE' }),
   saveSecret: (env_var: string, value: string) =>
     request<{ ok: boolean; configured: boolean }>('/api/providers/secret', { method: 'POST', body: JSON.stringify({ env_var, value }) }),
-  testProvider: (provider_id: string, model_id?: string) =>
-    request<{ ok: boolean; latency_ms?: number; detail?: string }>('/api/providers/test', {
+  testProvider: (provider_id: string, model_id?: string, stage?: string) =>
+    request<{ ok: boolean; latency_ms?: number; detail?: string; error?: string; model?: string }>('/api/providers/test', {
       method: 'POST',
-      body: JSON.stringify({ provider_id, model_id: model_id || null }),
+      body: JSON.stringify({ provider_id, model_id: model_id || null, stage: stage || null }),
     }),
 
   triggerHarvest: (source_ids?: string[], via_n8n = false) =>

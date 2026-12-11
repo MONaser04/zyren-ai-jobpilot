@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
@@ -15,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from backend.core.config import (
     OUT_DIR,
     PROFILE_LOCAL_PATH,
+    PROVIDERS_LOCAL_PATH,
     UPLOADS_DIR,
     get_secret,
     load_providers_config,
@@ -476,21 +480,87 @@ def save_provider_secret(body: SecretBody) -> dict[str, Any]:
         "OPENROUTER_API_KEY", "CUSTOM_OPENAI_API_KEY", "CUSTOM_OPENAI_BASE_URL",
         "OLLAMA_BASE_URL", "APPROVAL_EMAIL",
     }
-    if body.env_var not in allowed:
+    if body.env_var not in allowed and not re.match(r"^CUSTOM_[A-Z0-9_]+_API_KEY$", body.env_var):
         raise HTTPException(status_code=400, detail=f"Unsupported secret key {body.env_var!r}")
     set_secret(body.env_var, body.value)
+    UniversalModelRouter._LIVE_MODELS_CACHE.clear()
     return {"ok": True, "env_var": body.env_var, "configured": bool(body.value.strip())}
+
+
+@router.get("/providers/{provider_id}/models")
+async def list_provider_models(provider_id: str, refresh: bool = False) -> dict[str, Any]:
+    """Fetch ALL live available models directly from the selected provider's API."""
+    def _work() -> dict[str, Any]:
+        router_inst = UniversalModelRouter()
+        return router_inst.list_live_models(provider_id, force_refresh=refresh)
+
+    return await run_in_threadpool(_work)
+
+
+class CustomProviderBody(BaseModel):
+    label: str
+    base_url: str
+    protocol: str = "openai_compatible"
+    api_key: str = ""
+    rpm_limit: int = 120
+
+
+@router.post("/providers/custom")
+async def create_custom_provider(body: CustomProviderBody) -> dict[str, Any]:
+    """Add any custom BYO provider (Groq, DeepSeek, Together, vLLM, LM Studio, etc.) and immediately pull its live models."""
+    slug = re.sub(r"[^a-z0-9]+", "_", body.label.strip().lower()).strip("_")
+    if not slug:
+        raise HTTPException(status_code=400, detail="Provider name is required.")
+    pid = f"custom_{slug}" if not slug.startswith("custom_") else slug
+    env_var = f"CUSTOM_{slug.upper()}_API_KEY" if body.api_key.strip() else ""
+    if env_var:
+        set_secret(env_var, body.api_key.strip())
+
+    save_local_providers_config({
+        "providers": {
+            pid: {
+                "label": body.label.strip(),
+                "protocol": body.protocol if body.protocol in ("openai_compatible", "google_gemini", "anthropic") else "openai_compatible",
+                "base_url": body.base_url.strip().rstrip("/"),
+                "api_key_env": env_var,
+                "rpm_limit": max(1, int(body.rpm_limit)),
+                "enabled": True,
+                "is_custom": True,
+                "models": [],
+            }
+        }
+    })
+    UniversalModelRouter._LIVE_MODELS_CACHE.pop(pid, None)
+    live = await run_in_threadpool(lambda: UniversalModelRouter().list_live_models(pid, force_refresh=True))
+    return {"ok": True, "provider_id": pid, "live_models": live}
+
+
+@router.delete("/providers/custom/{provider_id}")
+def delete_custom_provider(provider_id: str) -> dict[str, Any]:
+    if not provider_id.startswith("custom_"):
+        raise HTTPException(status_code=400, detail="Only custom providers can be deleted.")
+    if PROVIDERS_LOCAL_PATH.is_file():
+        data = yaml.safe_load(PROVIDERS_LOCAL_PATH.read_text(encoding="utf-8")) or {}
+        if isinstance(data.get("providers"), dict):
+            data["providers"].pop(provider_id, None)
+            PROVIDERS_LOCAL_PATH.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    UniversalModelRouter._LIVE_MODELS_CACHE.pop(provider_id, None)
+    return {"ok": True, "provider_id": provider_id}
 
 
 class ProviderTestBody(BaseModel):
     provider_id: str
     model_id: str | None = None
+    stage: str | None = None
 
 
 @router.post("/providers/test")
-def test_provider_endpoint(body: ProviderTestBody) -> dict[str, Any]:
-    router_inst = UniversalModelRouter()
-    return router_inst.test_provider(body.provider_id, body.model_id)
+async def test_provider_endpoint(body: ProviderTestBody) -> dict[str, Any]:
+    def _work() -> dict[str, Any]:
+        router_inst = UniversalModelRouter()
+        return router_inst.test_provider(body.provider_id, body.model_id, stage=body.stage)
+
+    return await run_in_threadpool(_work)
 
 
 # ---------------------------------------------------------------------------

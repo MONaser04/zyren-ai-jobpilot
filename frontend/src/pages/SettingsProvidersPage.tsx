@@ -5,8 +5,10 @@ import {
   Cpu,
   Database,
   KeyRound,
+  Loader2,
   Mail,
   Plus,
+  RefreshCw,
   RotateCcw,
   Sliders,
   Terminal,
@@ -14,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api, type ScopePreset } from '../api';
+import { SearchableModelSelect } from '../components/SearchableModelSelect';
 
 interface SettingsProvidersPageProps {
   t: any;
@@ -36,8 +39,21 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
   const [providersData, setProvidersData] = useState<{ providers: Record<string, any>; routing: Record<string, any> } | null>(null);
   const [presets, setPresets] = useState<ScopePreset[]>([]);
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({});
-  const [testResults, setTestResults] = useState<Record<string, string>>({});
+  const [testResults, setTestResults] = useState<Record<string, { ok?: boolean; msg: string; testing?: boolean }>>({});
+  const [stageTests, setStageTests] = useState<Record<string, { ok?: boolean; msg: string; testing?: boolean }>>({});
+  const [liveModels, setLiveModels] = useState<Record<string, { models: string[]; live: boolean; loading: boolean }>>({});
   const [confirmAction, setConfirmAction] = useState<string | null>(null);
+
+  // Add Custom Provider form
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customProv, setCustomProv] = useState({
+    label: '',
+    base_url: '',
+    protocol: 'openai_compatible',
+    api_key: '',
+  });
+  const [busyCustom, setBusyCustom] = useState(false);
+
   const [newPreset, setNewPreset] = useState({
     name: '',
     description: '',
@@ -51,11 +67,40 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
     daily_draft_cap: 5,
   });
 
+  const fetchModelsForProvider = async (pid: string, refresh = false) => {
+    setLiveModels((prev) => ({
+      ...prev,
+      [pid]: { models: prev[pid]?.models || [], live: prev[pid]?.live || false, loading: true },
+    }));
+    try {
+      const res = await api.listProviderModels(pid, refresh);
+      setLiveModels((prev) => ({
+        ...prev,
+        [pid]: { models: res.models || [], live: !!res.live, loading: false },
+      }));
+    } catch {
+      setLiveModels((prev) => ({
+        ...prev,
+        [pid]: { models: prev[pid]?.models || [], live: false, loading: false },
+      }));
+    }
+  };
+
   const load = async () => {
     const [st, pr, ps] = await Promise.all([api.getSettings(), api.getProviders(), api.listPresets()]);
     setSettings(st);
     setProvidersData(pr);
     setPresets(ps.items || []);
+
+    // Auto-fetch live model catalogs for all configured or local providers
+    Object.entries(pr.providers || {}).forEach(([pid, meta]: [string, any]) => {
+      if (meta.key_configured || !meta.api_key_env) {
+        fetchModelsForProvider(pid, false);
+      } else {
+        const staticList = (meta.models || []).map((m: any) => (typeof m === 'string' ? m : m.id));
+        setLiveModels((prev) => (prev[pid] ? prev : { ...prev, [pid]: { models: staticList, live: false, loading: false } }));
+      }
+    });
   };
 
   useEffect(() => {
@@ -68,22 +113,67 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
     onNotify(t.common.saved);
   };
 
-  const handleSaveKey = async (envVar: string) => {
+  const handleSaveKey = async (pid: string, envVar: string) => {
     const val = (keyDrafts[envVar] || '').trim();
     if (!val) return;
     await api.saveSecret(envVar, val);
     setKeyDrafts((prev) => ({ ...prev, [envVar]: '' }));
-    onNotify(`${envVar} ✓`);
+    onNotify(`${envVar} ✓ — loading live models...`);
     await load();
+    await fetchModelsForProvider(pid, true);
   };
 
   const handleTestProvider = async (providerId: string) => {
-    setTestResults((prev) => ({ ...prev, [providerId]: t.common.working }));
+    setTestResults((prev) => ({ ...prev, [providerId]: { testing: true, msg: t.common.working } }));
     const res = await api.testProvider(providerId);
     setTestResults((prev) => ({
       ...prev,
-      [providerId]: res.ok ? `OK (${res.latency_ms}ms)` : `ERR: ${res.detail || 'failed'}`,
+      [providerId]: {
+        ok: res.ok,
+        testing: false,
+        msg: res.ok ? `OK (${res.latency_ms}ms)` : `ERR: ${res.error || res.detail || 'failed'}`,
+      },
     }));
+  };
+
+  const handleTestStage = async (stage: string, providerId: string, modelId: string) => {
+    setStageTests((prev) => ({ ...prev, [stage]: { testing: true, msg: t.common.working } }));
+    const res = await api.testProvider(providerId, modelId, stage);
+    setStageTests((prev) => ({
+      ...prev,
+      [stage]: {
+        ok: res.ok,
+        testing: false,
+        msg: res.ok
+          ? `✓ OK (${res.latency_ms}ms)`
+          : `✗ ${(res.error || res.detail || 'failed').slice(0, 140)}`,
+      },
+    }));
+  };
+
+  const handleAddCustomProvider = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customProv.label.trim() || !customProv.base_url.trim()) return;
+    setBusyCustom(true);
+    try {
+      const res = await api.createCustomProvider(customProv);
+      const count = res.live_models?.count ?? 0;
+      onNotify(`Added ${customProv.label} (${count} models loaded)`);
+      setCustomProv({ label: '', base_url: '', protocol: 'openai_compatible', api_key: '' });
+      setShowCustomForm(false);
+      await load();
+      await fetchModelsForProvider(res.provider_id, true);
+    } catch (err: any) {
+      onNotify(err.message || 'Could not add custom provider');
+    } finally {
+      setBusyCustom(false);
+    }
+  };
+
+  const handleDeleteCustomProvider = async (pid: string) => {
+    await api.deleteCustomProvider(pid);
+    onNotify(`Removed ${pid}`);
+    await load();
   };
 
   const handleUpdateRouting = async (stage: string, patch: { enabled?: boolean; provider?: string; model?: string }) => {
@@ -100,6 +190,11 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
       primary: nextPrimary,
     };
     await api.putProviders({ routing: { [stage]: nextStage } });
+    setStageTests((prev) => {
+      const copy = { ...prev };
+      delete copy[stage];
+      return copy;
+    });
     onNotify(`${stage} → ${nextPrimary.provider} / ${nextPrimary.model}`);
     await load();
   };
@@ -165,12 +260,306 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
         <p className="text-xs text-[var(--text-secondary)] mt-1">{t.settings.subtitle}</p>
       </div>
 
-      {/* 1. Scoped Auto & Saved Presets */}
+      {/* 1. BYO AI Providers & Per-Stage Model Router (Promoted First for Instant Access!) */}
+      <div className="card p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Cpu className="w-4 h-4 text-indigo-400" />
+            <div>
+              <h2 className="font-display text-sm font-bold">{t.settings.providersSection}</h2>
+              <p className="text-xs text-[var(--text-secondary)]">{t.settings.providersSub}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowCustomForm((v) => !v)}
+            className="btn-zyren px-3.5 py-1.5 text-xs inline-flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Custom Provider</span>
+          </button>
+        </div>
+
+        {/* Add Custom Provider Form (Groq, DeepSeek, Together, vLLM, Any OpenAI-Compatible API) */}
+        {showCustomForm && (
+          <form onSubmit={handleAddCustomProvider} className="card-elevated p-4 border-indigo-500/40 space-y-3 text-xs">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-indigo-400 font-semibold">
+              Add Custom AI Provider (auto-fetches all live /models)
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div>
+                <label className="block text-[10px] text-[var(--text-secondary)] mb-1">Provider Name</label>
+                <input
+                  required
+                  value={customProv.label}
+                  onChange={(e) => setCustomProv({ ...customProv, label: e.target.value })}
+                  placeholder="Groq / DeepSeek / LM Studio"
+                  className="input-clean w-full px-3 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-[var(--text-secondary)] mb-1">Base URL (e.g. .../v1)</label>
+                <input
+                  required
+                  value={customProv.base_url}
+                  onChange={(e) => setCustomProv({ ...customProv, base_url: e.target.value })}
+                  placeholder="https://api.groq.com/openai/v1"
+                  className="input-clean w-full px-3 py-1.5 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-[var(--text-secondary)] mb-1">Protocol</label>
+                <select
+                  value={customProv.protocol}
+                  onChange={(e) => setCustomProv({ ...customProv, protocol: e.target.value })}
+                  className="input-clean w-full px-2.5 py-1.5"
+                >
+                  <option value="openai_compatible">OpenAI-Compatible (/v1)</option>
+                  <option value="google_gemini">Google Gemini</option>
+                  <option value="anthropic">Anthropic</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] text-[var(--text-secondary)] mb-1">API Key (optional for local)</label>
+                <input
+                  type="password"
+                  value={customProv.api_key}
+                  onChange={(e) => setCustomProv({ ...customProv, api_key: e.target.value })}
+                  placeholder="sk-..."
+                  className="input-clean w-full px-3 py-1.5"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setShowCustomForm(false)} className="btn-ghost px-3 py-1.5 text-xs">
+                {t.common.cancel}
+              </button>
+              <button type="submit" disabled={busyCustom} className="btn-zyren px-4 py-1.5 text-xs inline-flex items-center gap-1.5">
+                {busyCustom ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                <span>Save &amp; Fetch Models</span>
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {Object.entries(providersData?.providers || {}).map(([pid, meta]: [string, any]) => {
+            const envVar = meta.api_key_env || '';
+            const lm = liveModels[pid];
+            const tr = testResults[pid];
+            return (
+              <div key={pid} className="card-elevated p-4 space-y-3 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold truncate">{meta.label || pid}</div>
+                    <div className="text-[10px] font-mono text-[var(--text-secondary)] flex items-center gap-2">
+                      <span>{meta.protocol || meta.kind}</span>
+                      {lm && (
+                        <span className="text-indigo-400">
+                          • {lm.loading ? '...' : `${lm.models.length} ${lm.live ? 'live' : ''} models`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                        !envVar
+                          ? 'bg-sky-500/15 text-sky-400'
+                          : meta.key_configured
+                            ? 'bg-emerald-500/15 text-emerald-400'
+                            : 'bg-amber-500/15 text-amber-400'
+                      }`}
+                    >
+                      {!envVar
+                        ? t.settings.localNoKey
+                        : meta.key_configured
+                          ? t.settings.configured
+                          : t.settings.missingKey}
+                    </span>
+                    {meta.is_custom && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomProvider(pid)}
+                        className="p-1 text-[var(--text-secondary)] hover:text-rose-400"
+                        title={t.common.delete}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {envVar && (
+                  <div className="flex gap-1.5">
+                    <input
+                      type="password"
+                      value={keyDrafts[envVar] || ''}
+                      onChange={(e) => setKeyDrafts({ ...keyDrafts, [envVar]: e.target.value })}
+                      placeholder={t.settings.enterKey}
+                      className="input-clean flex-1 px-2.5 py-1.5 text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSaveKey(pid, envVar)}
+                      className="btn-zyren px-2.5 py-1.5 text-[11px] inline-flex items-center gap-1"
+                    >
+                      <KeyRound className="w-3 h-3" />
+                      <span>{t.common.save}</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={tr?.testing}
+                      onClick={() => handleTestProvider(pid)}
+                      className="btn-ghost px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
+                    >
+                      {tr?.testing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3 text-indigo-400" />}
+                      <span>{t.common.test}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fetchModelsForProvider(pid, true)}
+                      className="btn-ghost p-1.5 text-[11px]"
+                      title="Refresh live models list"
+                    >
+                      <RefreshCw className={`w-3 h-3 text-indigo-400 ${lm?.loading ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                  {tr && (
+                    <span
+                      className={`text-[10px] font-mono truncate ${
+                        tr.ok ? 'text-emerald-400' : tr.testing ? 'text-indigo-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {tr.msg}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Per-Stage Routing Matrix with Searchable Live Model Picker & Per-Stage Live Test Button! */}
+        <div className="pt-2 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-indigo-400">
+              {t.settings.routingSection}
+            </h3>
+            <span className="text-[11px] text-[var(--text-secondary)]">
+              Pick any live model from any provider &amp; click Test right beside each stage.
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {STAGES.map((stage) => {
+              const cfg = providersData?.routing?.[stage] || { enabled: false, primary: { provider: 'nvidia_nim', model: '' } };
+              const primProvider = cfg.primary?.provider || 'nvidia_nim';
+              const primModel = cfg.primary?.model || '';
+              const providerIds = Object.keys(providersData?.providers || {});
+              const selectedProv = providersData?.providers?.[primProvider];
+              const fallbackStatic: string[] = (selectedProv?.models || []).map((m: any) =>
+                typeof m === 'string' ? m : m.id,
+              );
+              const lm = liveModels[primProvider];
+              const availableModels = lm?.models?.length ? lm.models : fallbackStatic;
+              const stTest = stageTests[stage];
+
+              return (
+                <div key={stage} className="card-elevated px-3.5 py-2.5 space-y-1.5 text-xs">
+                  <div className="grid sm:grid-cols-12 gap-2 items-center">
+                    <div className="sm:col-span-2 flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={!!cfg.enabled}
+                        onChange={(e) => handleUpdateRouting(stage, { enabled: e.target.checked })}
+                        className="accent-indigo-500"
+                      />
+                      <span className="font-mono font-semibold">{stage}</span>
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <select
+                        value={primProvider}
+                        onChange={async (e) => {
+                          const np = e.target.value;
+                          let npModels = liveModels[np]?.models || [];
+                          if (!npModels.length) {
+                            await fetchModelsForProvider(np, false);
+                            const staticM = providersData?.providers?.[np]?.models || [];
+                            npModels = staticM.map((m: any) => (typeof m === 'string' ? m : m.id));
+                          }
+                          handleUpdateRouting(stage, { provider: np, model: npModels[0] || primModel });
+                        }}
+                        className="input-clean w-full px-2.5 py-1.5 text-xs"
+                      >
+                        {providerIds.map((pid) => (
+                          <option key={pid} value={pid}>
+                            {providersData?.providers?.[pid]?.label || pid}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-5 flex items-center gap-1.5">
+                      <SearchableModelSelect
+                        value={primModel}
+                        models={availableModels}
+                        loading={!!lm?.loading}
+                        live={!!lm?.live}
+                        onSelect={(m) => handleUpdateRouting(stage, { model: m })}
+                        onRefresh={() => fetchModelsForProvider(primProvider, true)}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        disabled={stTest?.testing || !primModel}
+                        onClick={() => handleTestStage(stage, primProvider, primModel)}
+                        className="btn-ghost px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1.5 w-full sm:w-auto justify-center"
+                      >
+                        {stTest?.testing ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+                        ) : (
+                          <Zap className="w-3.5 h-3.5 text-indigo-400" />
+                        )}
+                        <span>{t.common.test}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {stTest && (
+                    <div
+                      className={`px-2.5 py-1 rounded-lg font-mono text-[11px] ${
+                        stTest.ok
+                          ? 'bg-emerald-500/12 text-emerald-400'
+                          : stTest.testing
+                            ? 'bg-indigo-500/10 text-indigo-300'
+                            : 'bg-rose-500/12 text-rose-400'
+                      }`}
+                    >
+                      {stTest.msg}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Scoped Auto & Saved Presets */}
       <div className="card p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Sliders className="w-4 h-4 text-indigo-400" />
           <div>
-            <h2 className="text-sm font-bold">{t.settings.autoSection}</h2>
+            <h2 className="font-display text-sm font-bold">{t.settings.autoSection}</h2>
             <p className="text-xs text-[var(--text-secondary)]">{t.settings.autoSub}</p>
           </div>
         </div>
@@ -212,7 +601,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
                     await api.deletePreset(p.id);
                     await load();
                   }}
-                  className="p-1 text-[var(--text-secondary)] hover:text-red-400"
+                  className="p-1 text-[var(--text-secondary)] hover:text-rose-400"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -298,12 +687,12 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
         </form>
       </div>
 
-      {/* 2. Optional Notifications & Connectors */}
+      {/* 3. Optional Notifications & Connectors */}
       <div className="card p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Mail className="w-4 h-4 text-indigo-400" />
           <div>
-            <h2 className="text-sm font-bold">{t.settings.notificationsSection}</h2>
+            <h2 className="font-display text-sm font-bold">{t.settings.notificationsSection}</h2>
             <p className="text-xs text-[var(--text-secondary)]">{t.settings.notificationsSub}</p>
           </div>
         </div>
@@ -350,159 +739,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
         </div>
       </div>
 
-      {/* 3. BYO AI Providers & Per-Stage Model Router */}
-      <div className="card p-5 space-y-5">
-        <div className="flex items-center gap-2">
-          <Cpu className="w-4 h-4 text-indigo-400" />
-          <div>
-            <h2 className="text-sm font-bold">{t.settings.providersSection}</h2>
-            <p className="text-xs text-[var(--text-secondary)]">{t.settings.providersSub}</p>
-          </div>
-        </div>
-
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {Object.entries(providersData?.providers || {}).map(([pid, meta]: [string, any]) => {
-            const envVar = meta.api_key_env || '';
-            return (
-              <div key={pid} className="card-elevated p-4 space-y-3 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold">{meta.label || pid}</div>
-                    <div className="text-[10px] font-mono text-[var(--text-secondary)]">{meta.protocol || meta.kind}</div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                      !envVar
-                        ? 'bg-sky-500/15 text-sky-400'
-                        : meta.key_configured
-                          ? 'bg-emerald-500/15 text-emerald-400'
-                          : 'bg-amber-500/15 text-amber-400'
-                    }`}
-                  >
-                    {!envVar
-                      ? t.settings.localNoKey
-                      : meta.key_configured
-                        ? t.settings.configured
-                        : t.settings.missingKey}
-                  </span>
-                </div>
-
-                {envVar && (
-                  <div className="flex gap-1.5">
-                    <input
-                      type="password"
-                      value={keyDrafts[envVar] || ''}
-                      onChange={(e) => setKeyDrafts({ ...keyDrafts, [envVar]: e.target.value })}
-                      placeholder={t.settings.enterKey}
-                      className="input-clean flex-1 px-2.5 py-1.5 text-[11px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleSaveKey(envVar)}
-                      className="btn-zyren px-2.5 py-1.5 text-[11px] inline-flex items-center gap-1"
-                    >
-                      <KeyRound className="w-3 h-3" />
-                      <span>{t.common.save}</span>
-                    </button>
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleTestProvider(pid)}
-                    className="btn-ghost px-3 py-1 text-[11px] inline-flex items-center gap-1"
-                  >
-                    <Zap className="w-3 h-3 text-indigo-400" />
-                    <span>{t.common.test}</span>
-                  </button>
-                  {testResults[pid] && (
-                    <span
-                      className={`text-[10px] font-mono truncate ${
-                        testResults[pid].startsWith('OK') ? 'text-emerald-400' : 'text-red-400'
-                      }`}
-                    >
-                      {testResults[pid]}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Per-Stage Routing Matrix */}
-        <div className="pt-2 space-y-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-            {t.settings.routingSection}
-          </h3>
-          <div className="space-y-2">
-            {STAGES.map((stage) => {
-              const cfg = providersData?.routing?.[stage] || { enabled: false, primary: { provider: 'nvidia_nim', model: '' } };
-              const primProvider = cfg.primary?.provider || 'nvidia_nim';
-              const primModel = cfg.primary?.model || '';
-              const providerIds = Object.keys(providersData?.providers || {});
-              const selectedProv = providersData?.providers?.[primProvider];
-              const suggestedModels: string[] = (selectedProv?.models || []).map((m: any) =>
-                typeof m === 'string' ? m : m.id,
-              );
-              return (
-                <div
-                  key={`${stage}-${primProvider}-${primModel}`}
-                  className="card-elevated px-3.5 py-2.5 grid sm:grid-cols-12 gap-2 items-center text-xs"
-                >
-                  <div className="sm:col-span-3 flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={!!cfg.enabled}
-                      onChange={(e) => handleUpdateRouting(stage, { enabled: e.target.checked })}
-                      className="accent-indigo-500"
-                    />
-                    <span className="font-mono font-semibold">{stage}</span>
-                  </div>
-                  <div className="sm:col-span-3">
-                    <select
-                      value={primProvider}
-                      onChange={(e) => {
-                        const np = e.target.value;
-                        const models = providersData?.providers?.[np]?.models || [];
-                        const firstModel = models[0] ? (typeof models[0] === 'string' ? models[0] : models[0].id) : primModel;
-                        handleUpdateRouting(stage, { provider: np, model: firstModel });
-                      }}
-                      className="input-clean w-full px-2.5 py-1.5 text-xs"
-                    >
-                      {providerIds.map((pid) => (
-                        <option key={pid} value={pid}>
-                          {providersData?.providers?.[pid]?.label || pid}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="sm:col-span-6 flex gap-1.5">
-                    <input
-                      list={`models-${stage}`}
-                      defaultValue={primModel}
-                      onBlur={(e) => {
-                        if (e.target.value && e.target.value !== primModel) {
-                          handleUpdateRouting(stage, { model: e.target.value });
-                        }
-                      }}
-                      className="input-clean flex-1 px-2.5 py-1.5 text-xs font-mono"
-                    />
-                    <datalist id={`models-${stage}`}>
-                      {suggestedModels.map((m) => (
-                        <option key={m} value={m} />
-                      ))}
-                    </datalist>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* 4. Data Management & Clean-Slate Reset (Always visible) */}
+      {/* 4. Data Management & Clean-Slate Reset */}
       <div className="card p-5 space-y-4 border-rose-500/25">
         <div className="flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-rose-400" />
@@ -583,7 +820,7 @@ export const SettingsProvidersPage: React.FC<SettingsProvidersPageProps> = ({ t,
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold">
                 <Database className="w-4 h-4 text-indigo-400" />
-                <span>Database Health & Atomic Backup</span>
+                <span>Database Health &amp; Atomic Backup</span>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
                 SQLite WAL + FTS5 full-text search index with atomic online backups and stale job pruning.
